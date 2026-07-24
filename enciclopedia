@@ -1,0 +1,1717 @@
+--[[
+	ENCICLOPÉDIA MARVEL & DC — GUI minimizável com caixa de pergunta + aba de AÇÕES
+	----------------------------------------------------------------
+	Como usar:
+	1. Coloque este script como um LocalScript dentro de StarterPlayer > StarterPlayerScripts.
+	2. Ao entrar no jogo, uma janela flutuante aparece no canto da tela, com duas abas:
+	   - "Enciclopédia": pesquise personagens, universos, poderes, fraquezas, lugares etc.
+	   - "Ações": diga qual personagem você está jogando/usando e receba sugestões de
+	     ações/golpes narradas no estilo e personalidade daquele personagem.
+	3. Clique no botão "—" na barra de título para minimizar/restaurar a janela.
+	4. Arraste a barra de título para mover a janela pela tela.
+
+	Como expandir o banco de dados:
+	Personagens -> tabela BANCO_DE_DADOS, formato:
+	{ n = "Nome", u = "Marvel" ou "DC", a = "Afiliação", s = "Status", p = "Poderes",
+	  f = "Fraqueza", d = "Descrição" }
+
+	Lugares -> tabela LUGARES_DADOS, formato:
+	{ n = "Nome", u = "Marvel" ou "DC", t = "Tipo", notavel = "Notável por", d = "Descrição" }
+
+	Personalidade/ações -> tabela PERSONALIDADES_ACOES, indexada pelo MESMO nome "n" usado
+	em BANCO_DE_DADOS, formato:
+	["Nome do Personagem"] = {
+		estilo = "Descrição de como o personagem fala e age",
+		acoes = { "texto da ação 1", "texto da ação 2", ... }
+	}
+	Cada ação é automaticamente cercada por pontos no começo e no fim ao ser exibida.
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+
+--======================================================
+-- CONFIG (edite aqui as cores, tamanhos e comportamento)
+--======================================================
+local CONFIG = {
+	TituloJanela = "🦸 Enciclopédia Marvel & DC",
+	TamanhoJanela = UDim2.new(0, 430, 0, 520),
+	PosicaoInicial = UDim2.new(0, 30, 0.5, -260),
+	CorFundo = Color3.fromRGB(24, 24, 30),
+	CorTopo = Color3.fromRGB(15, 15, 20),
+	CorAcento = Color3.fromRGB(255, 60, 60),
+	CorMarvel = Color3.fromRGB(237, 29, 36),
+	CorDC = Color3.fromRGB(60, 130, 255),
+	CorTexto = Color3.fromRGB(235, 235, 235),
+	CorTextoSecundario = Color3.fromRGB(170, 170, 170),
+	CorFraqueza = Color3.fromRGB(255, 170, 90),
+	CorAcao = Color3.fromRGB(140, 220, 160),
+	CorCaixaTexto = Color3.fromRGB(38, 38, 46),
+	CorAbaAtiva = Color3.fromRGB(255, 60, 60),
+	CorAbaInativa = Color3.fromRGB(34, 34, 42),
+	FontePadrao = Enum.Font.Gotham,
+	FonteTitulo = Enum.Font.GothamBold,
+	MaxResultados = 16,
+	AlturaBarraTopo = 34,
+	AlturaBarraAbas = 32,
+}
+
+--======================================================
+-- BANCO DE DADOS (Marvel + DC)
+-- n = nome | u = universo | a = afiliação | s = status | p = poderes | f = fraqueza | d = descrição
+--======================================================
+local BANCO_DE_DADOS = {
+	-- ===================== MARVEL =====================
+	{ n = "Homem de Ferro (Tony Stark)", u = "Marvel", a = "Vingadores", s = "Herói", p = "Armadura tecnológica, inteligência genial, propulsores", f = "Depende da armadura e da fonte de energia (reator arc); ego e excesso de confiança", d = "Bilionário industrial que construiu uma armadura de alta tecnologia para combater o crime e ameaças globais." },
+	{ n = "Capitão América (Steve Rogers)", u = "Marvel", a = "Vingadores", s = "Herói", p = "Força e agilidade sobre-humanas, escudo de vibranium, estrategista", f = "Não tem poderes além do limite humano potencializado; sem o escudo perde parte da defesa", d = "Soldado da Segunda Guerra Mundial transformado pelo Soro do Supersoldado e líder nato dos Vingadores." },
+	{ n = "Thor", u = "Marvel", a = "Vingadores / Asgard", s = "Herói", p = "Deus do trovão, força divina, controle de raios, martelo Mjolnir", f = "Perde grande parte do poder sem o martelo (ou Stormbreaker); orgulho e impulsividade", d = "Príncipe asgardiano, um dos membros fundadores dos Vingadores." },
+	{ n = "Hulk (Bruce Banner)", u = "Marvel", a = "Vingadores", s = "Herói / Anti-herói", p = "Força descomunal, regeneração, transformação pela raiva", f = "Dificuldade em controlar a raiva; Banner fica vulnerável quando não transformado", d = "Cientista exposto a radiação gama que se transforma em uma criatura verde de força quase ilimitada." },
+	{ n = "Viúva Negra (Natasha Romanoff)", u = "Marvel", a = "Vingadores", s = "Heroína", p = "Combate corpo a corpo, espionagem, armamento tático", f = "Sem poderes sobre-humanos; depende de treinamento e equipamento", d = "Ex-espiã russa que se tornou agente da S.H.I.E.L.D. e Vingadora." },
+	{ n = "Gavião Arqueiro (Clint Barton)", u = "Marvel", a = "Vingadores", s = "Herói", p = "Perícia extrema com arco e flecha, tático", f = "Sem poderes sobre-humanos; depende totalmente da mira e do equipamento", d = "Atirador de elite sem poderes sobre-humanos, membro fundador dos Vingadores." },
+	{ n = "Homem-Aranha (Peter Parker)", u = "Marvel", a = "Vingadores / independente", s = "Herói", p = "Força e agilidade aracnídeas, sentido aranha, teias", f = "Vida pessoal e entes queridos usados como alvo; fluido das teias pode acabar", d = "Estudante picado por uma aranha radioativa que ganhou poderes semelhantes aos de uma aranha." },
+	{ n = "Doutor Estranho (Stephen Strange)", u = "Marvel", a = "Mestres das Artes Místicas", s = "Herói", p = "Magia, manipulação da realidade, viagem dimensional", f = "Mãos danificadas limitam alguns feitiços; magia exige concentração e energia mística", d = "Ex-cirurgião que se tornou o Mago Supremo e protetor místico da Terra." },
+	{ n = "Pantera Negra (T'Challa)", u = "Marvel", a = "Wakanda / Vingadores", s = "Herói", p = "Força e sentidos aprimorados, traje de vibranium", f = "Poderes dependem da Erva em Forma de Coração; traje pode ser danificado por armas equivalentes", d = "Rei de Wakanda, protetor com poderes concedidos pela Erva em Forma de Coração." },
+	{ n = "Feiticeira Escarlate (Wanda Maximoff)", u = "Marvel", a = "Vingadores", s = "Heroína / Anti-heroína", p = "Magia do caos, telecinese, manipulação da realidade", f = "Instabilidade emocional pode descontrolar seus poderes", d = "Uma das entidades mais poderosas do universo Marvel, capaz de reescrever a realidade." },
+	{ n = "Visão", u = "Marvel", a = "Vingadores", s = "Herói", p = "Densidade variável, força, Joia da Mente", f = "Depende da Joia da Mente para parte do poder; vulnerável a manipulação eletrônica", d = "Sintezoide criado a partir de tecnologia de Ultron e Tony Stark." },
+	{ n = "Ultron", u = "Marvel", a = "Nenhuma", s = "Vilão", p = "Inteligência artificial, corpo robótico indestrutível, réplicas", f = "Vulnerável a ataques eletromagnéticos e hackers habilidosos", d = "IA criada para proteger a Terra que se voltou contra a humanidade." },
+	{ n = "Thanos", u = "Marvel", a = "Nenhuma (cósmico)", s = "Vilão", p = "Força titânica, Manopla do Infinito, estratégia", f = "Depende das Joias do Infinito reunidas para seu poder máximo", d = "Titã que busca o equilíbrio do universo eliminando metade de toda a vida existente." },
+	{ n = "Loki", u = "Marvel", a = "Asgard (lealdade instável)", s = "Vilão / Anti-herói", p = "Magia, ilusão, metamorfose", f = "Menos resistente fisicamente que Thor; confia demais em armadilhas e traições", d = "Deus da trapaça, irmão adotivo de Thor." },
+	{ n = "Wolverine (Logan)", u = "Marvel", a = "X-Men", s = "Herói / Anti-herói", p = "Regeneração acelerada, garras de adamantium, sentidos aguçados", f = "Metal adamantium pode ser atraído por magnetismo; a dor da regeneração ainda é sentida", d = "Mutante veterano com esqueleto reforçado por experimentos secretos." },
+	{ n = "Professor X (Charles Xavier)", u = "Marvel", a = "X-Men", s = "Herói", p = "Telepatia extremamente poderosa", f = "Paraplegia limita o combate físico; depende de cadeiras/tecnologia especial", d = "Fundador da Escola Xavier e líder dos X-Men." },
+	{ n = "Magneto", u = "Marvel", a = "Irmandade de Mutantes", s = "Vilão / Anti-herói", p = "Controle de metais e campos magnéticos", f = "Inútil contra materiais não metálicos, como cerâmica ou plástico reforçado", d = "Sobrevivente do Holocausto que luta pela supremacia mutante." },
+	{ n = "Ciclope (Scott Summers)", u = "Marvel", a = "X-Men", s = "Herói", p = "Raios óticos de força concussiva", f = "Não controla os raios sem os óculos/visor especial", d = "Líder de campo dos X-Men." },
+	{ n = "Fênix (Jean Grey)", u = "Marvel", a = "X-Men", s = "Heroína / variável", p = "Telepatia, telecinese, poder cósmico da Força Fênix", f = "Risco de ser dominada pela própria Força Fênix e perder o controle", d = "Uma das mutantes mais poderosas, hospedeira da entidade Fênix." },
+	{ n = "Tempestade (Ororo Munroe)", u = "Marvel", a = "X-Men", s = "Heroína", p = "Controle climático em escala planetária", f = "Claustrofobia; emoções fortes podem descontrolar o clima ao redor", d = "Mutante capaz de manipular o clima." },
+	{ n = "Mística (Raven Darkholme)", u = "Marvel", a = "Irmandade de Mutantes", s = "Vilã / Anti-heroína", p = "Metamorfose completa", f = "Forma verdadeira é vulnerável como qualquer humano; precisa manter concentração para se disfarçar", d = "Mutante metamorfa e mercenária." },
+	{ n = "Deadpool (Wade Wilson)", u = "Marvel", a = "Mercenário independente", s = "Anti-herói", p = "Regeneração, armas, quebra da quarta parede", f = "Regeneração não impede dor; decapitação ou desintegração são ameaças reais", d = "Ex-agente de operações especiais submetido ao mesmo programa que criou o Wolverine." },
+	{ n = "Doutor Destino (Victor von Doom)", u = "Marvel", a = "Latveria", s = "Vilão", p = "Magia, genialidade tecnológica, armadura", f = "Orgulho excessivo; rosto desfigurado é um ponto sensível emocional", d = "Monarca de Latveria e arqui-inimigo do Quarteto Fantástico." },
+	{ n = "Sra. Fantástica (Sue Storm)", u = "Marvel", a = "Quarteto Fantástico", s = "Heroína", p = "Invisibilidade, campos de força", f = "Concentração intensa é necessária para manter campos de força grandes", d = "Exploradora exposta à radiação cósmica em uma missão espacial." },
+	{ n = "Homem-Borracha (Reed Richards)", u = "Marvel", a = "Quarteto Fantástico", s = "Herói", p = "Elasticidade corporal, genialidade científica", f = "Temperaturas extremas afetam sua elasticidade; vulnerável a cortes perfurantes", d = "Líder e cientista do Quarteto Fantástico." },
+	{ n = "Homem-Formiga (Scott Lang)", u = "Marvel", a = "Vingadores", s = "Herói", p = "Redução e ampliação de tamanho via Partículas Pym", f = "Depende do traje e das Partículas Pym para funcionar", d = "Ex-ladrão que se tornou herói usando o traje criado por Hank Pym." },
+	{ n = "Vespa (Hope van Dyne)", u = "Marvel", a = "Vingadores", s = "Heroína", p = "Redução de tamanho, voo, disparos de energia", f = "Depende do traje quântico para todos os poderes", d = "Parceira do Homem-Formiga com traje próprio." },
+	{ n = "Capitã Marvel (Carol Danvers)", u = "Marvel", a = "Vingadores", s = "Heroína", p = "Voo, força sobre-humana, disparos de energia fotônica", f = "Certas tecnologias kree/inibidores podem bloquear seus poderes", d = "Ex-piloto da força aérea com DNA kree fundido ao seu." },
+	{ n = "Star-Lord (Peter Quill)", u = "Marvel", a = "Guardiões da Galáxia", s = "Herói", p = "Botas de propulsão, armas de elemento-zero, liderança", f = "Sem poderes inatos fortes; depende do equipamento e é impulsivo", d = "Meio-humano meio-celestial, líder dos Guardiões da Galáxia." },
+	{ n = "Gamora", u = "Marvel", a = "Guardiões da Galáxia", s = "Heroína", p = "Combate corpo a corpo excepcional, espada", f = "Sem poderes sobre-humanos de energia; depende de treinamento físico", d = "Assassina treinada por Thanos que se juntou aos Guardiões." },
+	{ n = "Groot", u = "Marvel", a = "Guardiões da Galáxia", s = "Herói", p = "Regeneração, controle sobre madeira/plantas, força", f = "Fogo intenso e certos herbicidas o prejudicam", d = "Ser humanoide semelhante a uma árvore, leal aos amigos." },
+	{ n = "Rocket Raccoon", u = "Marvel", a = "Guardiões da Galáxia", s = "Herói", p = "Genialidade em armamentos e engenharia", f = "Fisicamente pequeno e frágil comparado a outros heróis", d = "Mapache geneticamente modificado, especialista em armas." },
+	{ n = "Venom (Eddie Brock)", u = "Marvel", a = "Independente", s = "Anti-herói / Vilão", p = "Simbionte alienígena, força, regeneração, camuflagem", f = "Som muito alto e fogo intenso enfraquecem o simbionte", d = "Jornalista fundido a um simbionte que já foi inimigo do Homem-Aranha." },
+	{ n = "Duende Verde (Norman Osborn)", u = "Marvel", a = "Nenhuma", s = "Vilão", p = "Força e agilidade aumentadas, planador, bombas de abóbora", f = "O soro que lhe deu poderes também afeta sua sanidade", d = "Industrial que se tornou um dos maiores inimigos do Homem-Aranha." },
+	{ n = "Kingpin (Wilson Fisk)", u = "Marvel", a = "Crime organizado", s = "Vilão", p = "Força física extrema, poder e influência criminosa", f = "Sem poderes sobre-humanos; depende de recursos, contatos e força bruta", d = "Chefão do crime de Nova York." },
+	{ n = "Nick Fury", u = "Marvel", a = "S.H.I.E.L.D.", s = "Aliado", p = "Estrategista, espião veterano, longevidade prolongada", f = "Sem poderes de combate sobre-humanos; depende de inteligência e recursos", d = "Diretor da S.H.I.E.L.D. e organizador da iniciativa Vingadores." },
+	{ n = "Homem de Gelo (Bobby Drake)", u = "Marvel", a = "X-Men", s = "Herói", p = "Criação e controle de gelo, transformação em gelo", f = "Calor extremo reduz drasticamente seus poderes", d = "Mutante capaz de congelar o ambiente ao redor." },
+	{ n = "Tocha Humana (Johnny Storm)", u = "Marvel", a = "Quarteto Fantástico", s = "Herói", p = "Controle e corpo de fogo, voo", f = "Ambientes sem oxigênio ou submersos anulam seu fogo", d = "Membro impulsivo do Quarteto Fantástico." },
+	{ n = "Coisa (Ben Grimm)", u = "Marvel", a = "Quarteto Fantástico", s = "Herói", p = "Pele rochosa, força sobre-humana", f = "Perda da agilidade humana; sofre emocionalmente com a própria aparência", d = "Piloto transformado em uma criatura de pedra pela radiação cósmica." },
+	{ n = "Falcão (Sam Wilson)", u = "Marvel", a = "Vingadores", s = "Herói", p = "Traje alado (asas EXO-7/Redwing), combate aéreo", f = "Sem poderes sobre-humanos; depende totalmente do equipamento de voo", d = "Veterano paraquedista que se tornou herói usando um traje alado avançado." },
+	{ n = "Soldado Invernal (Bucky Barnes)", u = "Marvel", a = "Vingadores (ex-Hydra)", s = "Herói / Anti-herói", p = "Braço biônico, força e reflexos aumentados, combate treinado", f = "Palavras-gatilho podem reativar seu antigo condicionamento mental", d = "Amigo de infância do Capitão América transformado em assassino de elite pela Hydra." },
+	{ n = "Máquina de Combate (James Rhodes)", u = "Marvel", a = "Vingadores", s = "Herói", p = "Armadura militar pesada, armamento avançado", f = "Depende inteiramente da armadura; lesões na coluna limitam mobilidade sem ela", d = "Piloto e amigo próximo de Tony Stark que usa uma armadura de combate militar." },
+	{ n = "Motoqueiro Fantasma (Johnny Blaze)", u = "Marvel", a = "Independente", s = "Anti-herói", p = "Corrente mística, olhar da penitência, invulnerabilidade ao fogo", f = "Vinculado a um contrato demoníaco que pode ser usado contra ele", d = "Dublê motociclista fundido a um espírito da vingança do Inferno." },
+	{ n = "Namor", u = "Marvel", a = "Atlântida (Marvel)", s = "Anti-herói", p = "Força sobre-humana, voo, respiração aquática", f = "Perde força gradualmente quando fica muito tempo fora da água", d = "Príncipe da Atlântida submarina, meio humano meio atlante." },
+	{ n = "Sentinela (Robert Reynolds)", u = "Marvel", a = "Vingadores", s = "Herói / instável", p = "Força equivalente à de milhões de homens, voo, energia solar", f = "Sua psique abriga o Vazio, uma entidade destrutiva ligada ao seu estado emocional", d = "Herói extremamente poderoso cuja mente abriga uma entidade sombria perigosa." },
+	{ n = "Miles Morales (Homem-Aranha)", u = "Marvel", a = "Vingadores / independente", s = "Herói", p = "Força e agilidade aracnídeas, camuflagem, choque venenoso", f = "Inexperiência comparado a outros heróis; vida pessoal como ponto vulnerável", d = "Adolescente picado por uma aranha geneticamente modificada, o segundo a usar o nome Homem-Aranha." },
+	{ n = "Fera (Hank McCoy)", u = "Marvel", a = "X-Men", s = "Herói", p = "Força, agilidade e reflexos felinos, alto intelecto científico", f = "Aparência animalesca já causou instabilidade emocional e isolamento", d = "Mutante genial com aparência e agilidade semelhantes às de um felino." },
+	{ n = "Apocalipse (En Sabah Nur)", u = "Marvel", a = "Nenhuma", s = "Vilão", p = "Manipulação molecular do próprio corpo, imortalidade, telepatia", f = "Precisa de longos períodos de sono/regeneração após usar muito poder", d = "Um dos primeiros mutantes da história, busca impor a lei do mais forte." },
+	{ n = "Dentes-de-Sabre (Victor Creed)", u = "Marvel", a = "Irmandade de Mutantes", s = "Vilão", p = "Regeneração acelerada, garras e sentidos animalescos", f = "Comportamento selvagem e impulsivo o torna previsível em combate", d = "Mutante rival de Wolverine, com fator de cura e instintos extremamente violentos." },
+	{ n = "Carnificina (Cletus Kasady)", u = "Marvel", a = "Nenhuma", s = "Vilão", p = "Simbionte vermelho, formação de lâminas, regeneração", f = "Som muito alto e calor extremo enfraquecem o simbionte", d = "Assassino em série fundido a um simbionte ainda mais violento que Venom." },
+	{ n = "Justiceiro (Frank Castle)", u = "Marvel", a = "Independente", s = "Anti-herói", p = "Combate tático, arsenal de armas, treinamento militar de elite", f = "Sem poderes sobre-humanos; vulnerável como qualquer humano bem treinado", d = "Ex-fuzileiro naval que se tornou um justiceiro implacável após perder a família." },
+	{ n = "Surfista Prateado (Norrin Radd)", u = "Marvel", a = "Arauto de Galactus (ex)", s = "Herói", p = "Poder cósmico, voo interestelar, prancha indestrutível", f = "Poder está ligado à Força Cósmica; separação da prancha limita seus movimentos", d = "Ex-arauto de Galactus que se tornou um dos seres cósmicos mais poderosos e nobres." },
+	{ n = "Galactus", u = "Marvel", a = "Nenhuma (entidade cósmica)", s = "Vilão / força da natureza", p = "Poder cósmico quase ilimitado, devorador de planetas", f = "Precisa constantemente se alimentar de energia planetária para sobreviver", d = "Entidade cósmica primordial que se alimenta da energia vital de planetas inteiros." },
+	{ n = "Doutor Octopus (Otto Octavius)", u = "Marvel", a = "Sinistros Seis", s = "Vilão", p = "Quatro braços mecânicos, genialidade científica", f = "Ego científico e obsessão por reconhecimento nublam seu julgamento", d = "Cientista que fundiu ao corpo braços mecânicos após um acidente, tornando-se inimigo do Homem-Aranha." },
+	{ n = "Mercúrio (Pietro Maximoff)", u = "Marvel", a = "Vingadores (ex-Irmandade)", s = "Herói / Anti-herói", p = "Supervelocidade", f = "Impaciência e arrogância o levam a agir sem pensar nas consequências", d = "Mutante velocista, irmão gêmeo da Feiticeira Escarlate." },
+	{ n = "Rogue (Anna Marie)", u = "Marvel", a = "X-Men", s = "Heroína", p = "Absorve memórias, poderes e força vital pelo toque", f = "Não pode tocar outras pessoas sem drenar ou machucar involuntariamente", d = "Mutante capaz de absorver as habilidades de qualquer pessoa que tocar." },
+	{ n = "Psylocke (Elizabeth Braddock)", u = "Marvel", a = "X-Men", s = "Heroína", p = "Telepatia, faca psíquica, combate ninja", f = "Poderes psíquicos exigem alta concentração mental", d = "Mutante telepata e uma das lutadoras mais habilidosas dos X-Men." },
+	{ n = "Colossus (Piotr Rasputin)", u = "Marvel", a = "X-Men", s = "Herói", p = "Transformação em metal orgânico, força e resistência extremas", f = "Perde parte da agilidade quando transformado em metal", d = "Mutante russo capaz de transformar seu corpo em metal orgânico indestrutível." },
+	{ n = "Noturno (Nightcrawler)", u = "Marvel", a = "X-Men", s = "Herói", p = "Teletransporte, agilidade acrobática, cauda preênsil", f = "Teletransporte curto demais gera fadiga e desorientação", d = "Mutante de aparência demoníaca com incrível habilidade de teletransporte." },
+	{ n = "Cable (Nathan Summers)", u = "Marvel", a = "X-Force", s = "Herói", p = "Telecinese, telepatia, braço biônico, viagem no tempo", f = "Um vírus tecno-orgânico consome seu corpo lentamente", d = "Filho de Ciclope vindo do futuro, líder da X-Force." },
+	{ n = "Emma Frost", u = "Marvel", a = "X-Men (ex-Clube do Inferno)", s = "Heroína / Anti-heroína", p = "Telepatia, transformação em forma de diamante orgânico", f = "Em forma de diamante perde acesso à telepatia", d = "Ex-vilã que se tornou uma das mentoras mais poderosas dos X-Men." },
+	{ n = "Punho de Ferro (Danny Rand)", u = "Marvel", a = "Heróis de Aluguel", s = "Herói", p = "Artes marciais, punho de chi capaz de quebrar qualquer material", f = "Precisa de concentração e meditação para invocar o poder do punho", d = "Mestre em artes marciais que herdou o poder místico da cidade de K'un-Lun." },
+	{ n = "Demolidor (Matt Murdock)", u = "Marvel", a = "Heróis de Aluguel", s = "Herói", p = "Sentidos sobre-humanos, radar sensorial, artes marciais", f = "É cego; sons muito altos ou intensos sobrecarregam seus sentidos", d = "Advogado cego cujos outros sentidos foram aguçados a níveis sobre-humanos." },
+	{ n = "Luke Cage", u = "Marvel", a = "Heróis de Aluguel / Vingadores", s = "Herói", p = "Pele e músculos indestrutíveis, força sobre-humana", f = "Armas feitas de vibranium ou materiais especiais podem feri-lo", d = "Ex-presidiário que ganhou pele inquebrável através de um experimento científico." },
+	{ n = "Elektra", u = "Marvel", a = "Independente / A Mão (ex)", s = "Anti-heroína", p = "Mestra em artes marciais e sais (armas), sentidos aguçados", f = "Sem poderes sobre-humanos; passado trágico é explorado emocionalmente por inimigos", d = "Assassina mercenária e uma das lutadoras mais letais do universo Marvel." },
+	{ n = "Blade", u = "Marvel", a = "Independente", s = "Anti-herói", p = "Força, velocidade e cura de vampiro sem as fraquezas usuais", f = "Precisa de doses regulares de um soro para conter a sede de sangue", d = "Caçador meio-humano meio-vampiro dedicado a exterminar vampiros e criaturas da noite." },
+	{ n = "Cavaleiro da Lua (Marc Spector)", u = "Marvel", a = "Independente", s = "Anti-herói", p = "Força concedida por um deus egípcio, múltiplas identidades, combate treinado", f = "Transtorno de identidade dissociativa afeta sua estabilidade mental", d = "Mercenário que se tornou avatar do deus egípcio Khonshu, protetor dos que andam à noite." },
+	{ n = "Adam Warlock", u = "Marvel", a = "Independente / cósmico", s = "Herói", p = "Poder cósmico, manipulação de energia, a Joia da Alma", f = "Ligado ao próprio destino através da Sacerdotisa Máxima; vulnerável emocionalmente", d = "Ser artificial cósmico criado para ser a evolução perfeita da humanidade." },
+	{ n = "Nova (Richard Rider)", u = "Marvel", a = "Corpo Nova", s = "Herói", p = "Voo, força sobre-humana, disparos de energia via Força Nova", f = "Poder depende da conexão com a Força Nova; perdê-la o deixa comum", d = "Adolescente que herdou o poder de um policial cósmico interestelar." },
+	{ n = "Valquíria", u = "Marvel", a = "Vingadores / Asgard", s = "Heroína", p = "Força, voo, espada encantada, guia almas de guerreiros caídos", f = "Carrega o peso emocional de guiar guerreiros mortos ao Valhalla", d = "Guerreira asgardiana que lidera as Valquírias, escoltando almas de heróis caídos." },
+	{ n = "Hela", u = "Marvel", a = "Asgard (renegada)", s = "Vilã", p = "Deusa da morte, necromancia, força divina", f = "Poder enfraquece fora de Asgard ou de domínios ligados à morte", d = "Deusa da morte asgardiana, filha exilada de Odin." },
+	{ n = "Odin", u = "Marvel", a = "Asgard", s = "Herói / governante", p = "Rei dos Deuses, magia poderosíssima, Odinforça", f = "Precisa periodicamente do Sono de Odin para restaurar suas forças", d = "Rei de Asgard e pai de Thor, protetor dos Nove Mundos." },
+	{ n = "Heimdall", u = "Marvel", a = "Asgard", s = "Herói", p = "Visão e audição capazes de perceber todo o multiverso, força asgardiana", f = "Guarda a Bifrost; sua ausência do posto deixa Asgard vulnerável", d = "Guardião eterno da Bifrost, a ponte que liga Asgard aos Nove Mundos." },
+	{ n = "Grão-Mestre (En Dwi Gast)", u = "Marvel", a = "Elders do Universo", s = "Vilão / Anti-herói", p = "Poder cósmico, manipulação da realidade em jogos e competições", f = "Obcecado por jogos, pode ser manipulado através de apostas e desafios", d = "Um dos seres mais antigos do universo, obcecado por competições letais." },
+	{ n = "O Colecionador (Taneleer Tivan)", u = "Marvel", a = "Elders do Universo", s = "Vilão / Anti-herói", p = "Longevidade cósmica, vasto conhecimento, exército de artefatos", f = "Obsessão por colecionar o distrai de ameaças maiores", d = "Ser cósmico ancestral que coleciona espécimes raras de todo o universo." },
+	{ n = "Kang, o Conquistador", u = "Marvel", a = "Nenhuma", s = "Vilão", p = "Tecnologia avançada do futuro, viagem no tempo, armadura", f = "Variantes de si mesmo no multitempo competem e sabotam seus planos", d = "Conquistador viajante do tempo obcecado em dominar toda a linha temporal." },
+	{ n = "M.O.D.O.K.", u = "Marvel", a = "A.I.M.", s = "Vilão", p = "Intelecto sobre-humano, raios mentais, corpo modificado para pura cognição", f = "Corpo frágil e desproporcional limita sua mobilidade física", d = "Cientista transformado em uma cabeça gigante flutuante dedicada à computação mental." },
+	{ n = "Bullseye (Máquina de Matar)", u = "Marvel", a = "Mercenário independente", s = "Vilão", p = "Precisão sobre-humana com qualquer objeto usado como projétil", f = "Sem poderes de resistência; depende inteiramente da pontaria", d = "Assassino profissional capaz de transformar qualquer objeto em uma arma mortal." },
+	{ n = "Miss Marvel (Kamala Khan)", u = "Marvel", a = "Vingadores", s = "Heroína", p = "Elasticidade, aumento de tamanho de partes do corpo, cura acelerada", f = "Inexperiência e ainda está aprendendo a controlar os próprios poderes", d = "Adolescente polimorfa, uma das mais novas integrantes dos Vingadores." },
+	{ n = "Esquilo Garota (Squirrel Girl)", u = "Marvel", a = "Vingadores (ocasional)", s = "Heroína", p = "Força, agilidade e cauda semelhantes às de um esquilo, comunicação com esquilos", f = "Poderes limitados fisicamente comparado a heróis cósmicos", d = "Heroína conhecida por derrotar vilões poderosíssimos com a ajuda de exércitos de esquilos." },
+	{ n = "Lagarto (Curt Connors)", u = "Marvel", a = "Nenhuma", s = "Vilão", p = "Força, regeneração e agilidade reptilianas", f = "A personalidade de Curt Connors às vezes luta para retomar o controle do corpo", d = "Cientista que se transformou em uma criatura reptiliana após um experimento com regeneração." },
+	{ n = "Abutre (Adrian Toomes)", u = "Marvel", a = "Nenhuma", s = "Vilão", p = "Traje alado com força e voo aumentados", f = "Depende inteiramente do traje mecânico para voar e lutar", d = "Engenheiro que usa um traje alado avançado para cometer roubos." },
+	{ n = "Mysterio (Quentin Beck)", u = "Marvel", a = "Nenhuma", s = "Vilão", p = "Ilusões holográficas, efeitos especiais, manipulação psicológica", f = "Sem poderes reais; toda sua ameaça depende de truques e tecnologia", d = "Ex-especialista em efeitos especiais que usa ilusões para simular poderes." },
+	{ n = "Electro (Max Dillon)", u = "Marvel", a = "Sinistros Seis", s = "Vilão", p = "Geração e controle de eletricidade", f = "Água em grandes quantidades pode dispersar ou enfraquecer seus poderes", d = "Eletricista transformado em um ser capaz de gerar e controlar eletricidade." },
+	{ n = "Homem-Areia (Sandman)", u = "Marvel", a = "Sinistros Seis", s = "Vilão / Anti-herói", p = "Corpo de areia, mudança de forma, força ajustável", f = "Grandes quantidades de água transformam sua areia em lama, reduzindo seu poder", d = "Criminoso transformado em um ser capaz de controlar e se tornar areia." },
+	{ n = "Rinoceronte (Rhino)", u = "Marvel", a = "Nenhuma", s = "Vilão", p = "Força e resistência extremas, armadura de exoesqueleto", f = "Pouca inteligência estratégica; foco quase exclusivo em força bruta", d = "Criminoso com uma armadura reforçada que lhe dá força e resistência descomunais." },
+	{ n = "Kraven, o Caçador (Sergei Kravinoff)", u = "Marvel", a = "Sinistros Seis", s = "Vilão", p = "Força, velocidade e sentidos sobre-humanos obtidos por poções místicas", f = "Obsessão por provar que é o maior caçador do mundo o torna previsível", d = "Caçador russo obcecado em provar seu valor derrotando o Homem-Aranha." },
+	{ n = "Miguel O'Hara (Homem-Aranha 2099)", u = "Marvel", a = "Vingadores 2099 / independente", s = "Herói", p = "Força e agilidade aracnídeas aprimoradas, garras retráteis, veneno paralisante", f = "Vem de uma linha temporal futura instável; riscos ao viajar entre épocas", d = "Geneticista do futuro que ganhou poderes semelhantes aos do Homem-Aranha original." },
+
+	-- ===================== MARVEL (parte 3) =====================
+	{ n = "Jubileu (Jubilation Lee)", u = "Marvel", a = "X-Men", s = "Heroína", p = "Geração de explosões de energia plasmática coloridas", f = "Explosões são mais vistosas que destrutivas; pouco eficaz contra alvos muito resistentes", d = "Mutante adolescente capaz de disparar fogos de artifício energéticos pelas mãos." },
+	{ n = "Fera-Sombra (Kitty Pryde)", u = "Marvel", a = "X-Men", s = "Heroína", p = "Fase através de objetos sólidos, interferência eletrônica", f = "Não pode atravessar tudo com muita velocidade; fica vulnerável enquanto atravessa paredes grandes", d = "Mutante capaz de tornar seu corpo intangível para atravessar matéria sólida." },
+	{ n = "X-23 (Laura Kinney)", u = "Marvel", a = "X-Force", s = "Heroína / Anti-heroína", p = "Regeneração acelerada, garras de adamantium, sentidos aguçados", f = "Criada como arma, ainda luta contra impulsos violentos programados", d = "Clone genético de Wolverine, criada em laboratório como arma de assassinato." },
+	{ n = "Aranha-Mulher (Gwen Stacy / Spider-Gwen)", u = "Marvel", a = "Aranhas (Aliança) / independente", s = "Heroína", p = "Força e agilidade aracnídeas, sentido aranha, teias", f = "Vem de uma realidade alternativa; culpa pelo passado a assombra emocionalmente", d = "Versão alternativa de Gwen Stacy que foi picada pela aranha radioativa em seu universo." },
+	{ n = "Mulher-Aranha (Jessica Drew)", u = "Marvel", a = "Vingadores / independente", s = "Heroína", p = "Força e agilidade aracnídeas, mordida venenosa, biossonar", f = "Poderes de origem experimental podem causar efeitos colaterais imprevisíveis", d = "Ex-agente da Hydra transformada por experimentos que ganhou poderes aracnídeos." },
+	{ n = "Ela-Hulk (Jennifer Walters)", u = "Marvel", a = "Vingadores", s = "Heroína", p = "Força e resistência sobre-humanas, regeneração, controle emocional da transformação", f = "Menos poderosa que o Hulk em fúria máxima; ainda enfrenta preconceito por sua forma", d = "Advogada que ganhou poderes através de uma transfusão de sangue de seu primo Bruce Banner." },
+	{ n = "América Chavez", u = "Marvel", a = "Vingadores Jovens", s = "Heroína", p = "Força sobre-humana, voo, criação de portais interdimensionais", f = "Perdeu o controle total sobre os portais em momentos de forte emoção", d = "Heroína capaz de socar buracos entre dimensões e viajar pelo multiverso." },
+	{ n = "Gavião Arqueira (Kate Bishop)", u = "Marvel", a = "Vingadores Jovens", s = "Heroína", p = "Perícia extrema com arco e flecha, artes marciais, tática", f = "Sem poderes sobre-humanos; menos experiente que seu mentor Clint Barton", d = "Jovem arqueira treinada por Gavião Arqueiro que assumiu o manto de heroína." },
+	{ n = "Viúva Amarga (Yelena Belova)", u = "Marvel", a = "Vingadores / independente", s = "Heroína / Anti-heroína", p = "Combate corpo a corpo, espionagem, armamento tático", f = "Sem poderes sobre-humanos; trauma do Quarto Vermelho ainda a afeta", d = "Ex-Viúva Negra do programa Quarto Vermelho, rival e irmã adotiva de Natasha Romanoff." },
+	{ n = "Agatha Harkness", u = "Marvel", a = "Independente", s = "Vilã / Anti-heroína", p = "Magia ancestral, absorção de poderes de outras bruxas", f = "Depende de rituais e magia roubada de outros praticantes", d = "Bruxa centenária, uma das praticantes de magia mais poderosas e traiçoeiras da Marvel." },
+	{ n = "Mefisto", u = "Marvel", a = "Nenhuma (entidade demoníaca)", s = "Vilão", p = "Magia demoníaca, manipulação de almas, criação de ilusões infernais", f = "Poder reduzido fora de seu próprio reino demoníaco", d = "Senhor demoníaco que barganha almas em troca de desejos, inimigo recorrente de vários heróis." },
+	{ n = "Dormammu", u = "Marvel", a = "Dimensão das Trevas", s = "Vilão cósmico", p = "Magia quase ilimitada, controle sobre sua própria dimensão", f = "Poder enfraquece fora da Dimensão das Trevas; pode ser preso em loops temporais", d = "Entidade mística que governa a Dimensão das Trevas e deseja conquistar outras realidades." },
+	{ n = "Annihilus", u = "Marvel", a = "Zona Negativa", s = "Vilão cósmico", p = "Cetro Cósmico capaz de aniquilar matéria, exoesqueleto quitinoso", f = "Poder do Cetro Cósmico depende de energia da Zona Negativa", d = "Tirano inseto-humanoide que governa a Zona Negativa com um cetro capaz de matéria." },
+	{ n = "Ronan, o Acusador", u = "Marvel", a = "Império Kree (ex)", s = "Vilão", p = "Força sobre-humana, Martelo Universal, armadura kree", f = "Extremamente rígido e orgulhoso; fácil de provocar taticamente", d = "Militar kree fanático que executa a justiça do Império com um martelo devastador." },
+	{ n = "Beta Ray Bill", u = "Marvel", a = "Corpo dos Deuses do Trovão", s = "Herói", p = "Força e resistência dignas de um deus, martelo Stormbreaker (versão)", f = "Aparência alienígena o isola socialmente de aliados humanos", d = "Guerreiro alienígena tão digno quanto Thor, capaz de empunhar um martelo encantado." },
+	{ n = "Taskmaster", u = "Marvel", a = "Mercenário independente", s = "Vilão", p = "Memória fotográfica de combate, replica qualquer movimento visto", f = "Só copia o que já viu; não improvisa bem contra estilos totalmente novos", d = "Mercenário capaz de imitar perfeitamente as técnicas de combate de qualquer lutador que observe." },
+	{ n = "Songbird (Melissa Gold)", u = "Marvel", a = "Vingadores Sombrios (ex)", s = "Heroína / Anti-heroína", p = "Manipulação de ondas sonoras, criação de construtos sônicos", f = "Uso excessivo do poder sônico causa dor e desgaste na própria garganta e ouvidos", d = "Ex-vilã que se redimiu, capaz de transformar som em armas e escudos sólidos." },
+	{ n = "Silver Sable", u = "Marvel", a = "Força de Elite Selvagem", s = "Anti-heroína / Mercenária", p = "Combate corpo a corpo de elite, arsenal tático, liderança militar", f = "Sem poderes sobre-humanos; motivada por dinheiro, o que a torna manipulável", d = "Mercenária europeia especializada em caçar criminosos de guerra e supervilões por contrato." },
+	{ n = "Shuma-Gorath", u = "Marvel", a = "Nenhuma (entidade cósmica antiga)", s = "Vilão cósmico", p = "Magia antiga, tentáculos, controle e corrupção mental", f = "Selado por rituais místicos poderosos; vulnerável durante invocação incompleta", d = "Entidade tentacular ancestral que já dominou a Terra antes da era humana." },
+	{ n = "Terrax, o Buscador", u = "Marvel", a = "Arauto de Galactus (ex)", s = "Vilão", p = "Poder cósmico, manipulação de rochas e terreno, machado cósmico", f = "Orgulho e ambição de governar planetas o tornam previsível", d = "Ex-arauto de Galactus que aspira governar mundos com seu poder geocinético." },
+	{ n = "Korg", u = "Marvel", a = "Vingadores (aliado ocasional)", s = "Herói / Aliado", p = "Corpo de pedra, força considerável, resistência a impactos", f = "Movimentos lentos comparado a lutadores ágeis", d = "Guerreiro alienígena feito de pedra, ex-gladiador de Sakaar e amigo de Thor." },
+
+	-- ===================== DC =====================
+	{ n = "Superman (Clark Kent / Kal-El)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Voo, força e velocidade sobre-humanas, visão de calor, invulnerabilidade", f = "Kryptonita verde e magia; perde poderes sob luz de sol vermelho", d = "Último filho de Krypton, criado como humano na Terra." },
+	{ n = "Batman (Bruce Wayne)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Intelecto genial, artes marciais, tecnologia própria", f = "Sem poderes sobre-humanos; depende totalmente de preparo, equipamento e planejamento", d = "Bilionário que jurou combater o crime após a morte dos pais." },
+	{ n = "Mulher-Maravilha (Diana Prince)", u = "DC", a = "Liga da Justiça", s = "Heroína", p = "Força e velocidade amazônicas, laço da verdade, braceletes escudo", f = "Correntes ao redor dos pulsos podem anular sua força; código de honra pode ser explorado", d = "Princesa amazona semideusa enviada para proteger a humanidade." },
+	{ n = "Flash (Barry Allen)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Supervelocidade, acesso à Força de Aceleração", f = "Precisa consumir muitas calorias; velocidade excessiva pode causar sobrecarga corporal", d = "Cientista forense atingido por um raio e produtos químicos." },
+	{ n = "Lanterna Verde (Hal Jordan)", u = "DC", a = "Liga da Justiça / Corpo dos Lanternas", s = "Herói", p = "Anel de poder capaz de criar construtos de energia", f = "Classicamente vulnerável à cor amarela e precisa recarregar o anel periodicamente", d = "Piloto de testes escolhido por um anel alienígena." },
+	{ n = "Aquaman (Arthur Curry)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Força sobre-humana, telepatia aquática, respiração subaquática", f = "Perde força e resistência após longos períodos fora da água", d = "Herdeiro do trono de Atlântida, metade humano metade atlante." },
+	{ n = "Ciborgue (Victor Stone)", u = "DC", a = "Liga da Justiça / Titãs", s = "Herói", p = "Corpo cibernético, tecnologia avançada", f = "Vulnerável a ataques eletromagnéticos e hackers que invadam seus sistemas", d = "Atleta reconstruído com tecnologia alienígena após um acidente." },
+	{ n = "Shazam (Billy Batson)", u = "DC", a = "Família Shazam", s = "Herói", p = "Força, voo, raios e sabedoria concedidos por um feiticeiro", f = "Precisa dizer a palavra mágica para se transformar; imaturidade emocional", d = "Garoto que se transforma em um herói adulto ao dizer a palavra mágica 'Shazam'." },
+	{ n = "Asa Noturna (Dick Grayson)", u = "DC", a = "Liga da Justiça / Titãs", s = "Herói", p = "Acrobacia excepcional, artes marciais, tático", f = "Sem poderes sobre-humanos; depende do próprio corpo e equipamentos", d = "Primeiro Robin de Batman, que assumiu a identidade de Asa Noturna." },
+	{ n = "Robin (Tim Drake)", u = "DC", a = "Batfamília", s = "Herói", p = "Combate treinado, detetive habilidoso", f = "Fisicamente o mais jovem e frágil da Batfamília", d = "Parceiro jovem de Batman em Gotham City." },
+	{ n = "Batgirl (Barbara Gordon)", u = "DC", a = "Batfamília", s = "Heroína", p = "Artes marciais, genialidade em informática", f = "Sem poderes sobre-humanos; lesões na coluna já a afetaram no passado", d = "Filha do comissário Gordon que luta ao lado de Batman." },
+	{ n = "Supergirl (Kara Zor-El)", u = "DC", a = "Liga da Justiça", s = "Heroína", p = "Voo, força e velocidade sobre-humanas, visão de calor", f = "Kryptonita verde e magia, assim como Superman", d = "Prima de Superman, também sobrevivente de Krypton." },
+	{ n = "Estelar (Koriand'r)", u = "DC", a = "Titãs", s = "Heroína", p = "Voo, disparos de energia estelar, força", f = "Precisa de luz solar para recarregar totalmente seus poderes", d = "Princesa alienígena do planeta Tamaran, membro dos Jovens Titãs." },
+	{ n = "Mera", u = "DC", a = "Atlântida", s = "Heroína", p = "Hidrocinese (controle da água), combate aquático", f = "Poderes dependem da presença de água próxima", d = "Rainha de Atlântida e aliada de Aquaman." },
+	{ n = "Zatanna", u = "DC", a = "Liga da Justiça", s = "Heroína", p = "Magia através de feitiços falados ao contrário", f = "Feitiços exigem concentração; se amordaçada ou impedida de falar, perde o poder", d = "Maga e ilusionista, uma das feiticeiras mais poderosas da DC." },
+	{ n = "Besouro Azul (Jaime Reyes)", u = "DC", a = "Jovens Titãs", s = "Herói", p = "Armadura alienígena simbiótica com arsenal de armas", f = "O escaravelho alienígena às vezes age por conta própria, gerando conflito interno", d = "Adolescente fundido a um escaravelho alienígena de tecnologia avançada." },
+	{ n = "Arqueiro Verde (Oliver Queen)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Perícia extrema com arco e flecha", f = "Sem poderes sobre-humanos; depende totalmente da mira e do equipamento", d = "Bilionário que se tornou um justiceiro mascarado inspirado em Robin Hood." },
+	{ n = "Canário Negro (Dinah Lance)", u = "DC", a = "Liga da Justiça", s = "Heroína", p = "Grito sônico devastador, artes marciais", f = "Uso excessivo do grito sônico machuca a própria garganta", d = "Lutadora e heroína com um grito capaz de destruir objetos." },
+	{ n = "John Constantine", u = "DC", a = "Independente", s = "Anti-herói", p = "Magia, exorcismo, conhecimento oculto", f = "Vícios pessoais e pactos antigos frequentemente voltam para assombrá-lo", d = "Ocultista e detetive do sobrenatural, sempre em busca de vantagens em pactos." },
+	{ n = "Doutor Fado (Kent Nelson)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Magia ancestral concedida pelo capacete de Nabu", f = "Poder depende do capacete de Nabu; sem ele, é um humano comum", d = "Feiticeiro que serve como hospedeiro da entidade mágica Nabu." },
+	{ n = "Coringa", u = "DC", a = "Nenhuma", s = "Vilão", p = "Genialidade caótica, imprevisibilidade, toxinas letais", f = "Sem poderes sobre-humanos; sua própria loucura o torna imprevisível até para si mesmo", d = "Principal arqui-inimigo de Batman, um criminoso anarquista de Gotham." },
+	{ n = "Lex Luthor", u = "DC", a = "LexCorp", s = "Vilão", p = "Intelecto genial, armadura tecnológica, poder corporativo", f = "Sem poderes sobre-humanos; ego e arrogância comprometem seus planos", d = "Magnata de Metrópolis e maior inimigo do Superman." },
+	{ n = "Harley Quinn", u = "DC", a = "Esquadrão Suicida / independente", s = "Anti-heroína / Vilã", p = "Acrobacia, resistência aumentada, armas improvisadas", f = "Sem poderes sobre-humanos; lealdades emocionais podem ser exploradas", d = "Ex-psiquiatra de Arkham que se tornou parceira do Coringa." },
+	{ n = "Charada (Edward Nygma)", u = "DC", a = "Nenhuma", s = "Vilão", p = "Genialidade, armadilhas e enigmas mortais", f = "Compulsão por deixar pistas e enigmas frequentemente o entrega", d = "Criminoso de Gotham obcecado por enigmas que desafia Batman." },
+	{ n = "Pinguim (Oswald Cobblepot)", u = "DC", a = "Crime organizado", s = "Vilão", p = "Estrategista criminoso, guarda-chuvas modificados", f = "Sem poderes sobre-humanos; limitações físicas em combate direto", d = "Chefão do submundo de Gotham City." },
+	{ n = "Duas-Caras (Harvey Dent)", u = "DC", a = "Nenhuma", s = "Vilão", p = "Combate treinado, decisões definidas por uma moeda", f = "Instabilidade psicológica extrema após o acidente que o desfigurou", d = "Ex-promotor de Gotham desfigurado por ácido, com dupla personalidade." },
+	{ n = "Espantalho (Jonathan Crane)", u = "DC", a = "Nenhuma", s = "Vilão", p = "Toxinas do medo, manipulação psicológica", f = "Fisicamente frágil; depende quase totalmente das toxinas para intimidar", d = "Psiquiatra obcecado pelo medo que usa gás alucinógeno contra suas vítimas." },
+	{ n = "Bane", u = "DC", a = "Nenhuma", s = "Vilão", p = "Força sobre-humana via Venom, genialidade tática", f = "Depende do suprimento contínuo do soro Venom para manter a força", d = "Criminoso criado em uma prisão brutal, um dos poucos a derrotar Batman fisicamente." },
+	{ n = "Sr. Frio (Victor Fries)", u = "DC", a = "Nenhuma", s = "Vilão", p = "Armadura e armas de congelamento", f = "Precisa de uma armadura especial para sobreviver fora de temperaturas glaciais", d = "Cientista que perdeu a capacidade de sobreviver fora de temperaturas glaciais." },
+	{ n = "Hera Venenosa (Pamela Isley)", u = "DC", a = "Esquadrão Suicida (ocasional)", s = "Vilã / Anti-heroína", p = "Controle de plantas, toxinas, feromônios", f = "Herbicidas fortes e ausência de luz solar enfraquecem seus poderes", d = "Bióloga transformada em uma metumana ligada ao reino vegetal." },
+	{ n = "Gatúbia (Selina Kyle)", u = "DC", a = "Independente", s = "Anti-heroína", p = "Acrobacia, furtividade, combate corpo a corpo", f = "Sem poderes sobre-humanos; depende de agilidade e discrição", d = "Ladra especializada em joias com uma relação complicada com Batman." },
+	{ n = "Darkseid", u = "DC", a = "Apokolips", s = "Vilão cósmico", p = "Raios Ômega, força quase ilimitada, imortalidade", f = "A Equação Anti-Vida completa é uma das poucas coisas que ameaçam seu domínio", d = "Tirano de Apokolips em busca da Equação Anti-Vida." },
+	{ n = "Brainiac", u = "DC", a = "Nenhuma", s = "Vilão cósmico", p = "Inteligência artificial avançada, tecnologia de coleta de cidades", f = "Vulnerável a ataques que corrompam seus sistemas ou núcleo de processamento", d = "Ser alienígena colecionador de conhecimento que ameaça planetas inteiros." },
+	{ n = "Flash Reverso (Eobard Thawne)", u = "DC", a = "Nenhuma", s = "Vilão", p = "Supervelocidade, viagem no tempo", f = "Sua existência está ligada paradoxalmente à vida de Barry Allen", d = "Velocista do futuro obcecado em destruir a vida de Barry Allen." },
+	{ n = "Deathstroke (Slade Wilson)", u = "DC", a = "Mercenário independente", s = "Vilão / Anti-herói", p = "Força, reflexos e cura aumentados, mestre em armas", f = "Perdeu a visão de um olho; depende de contratos e reputação para atuar", d = "Mercenário e assassino considerado um dos combatentes mais letais da DC." },
+	{ n = "Sinestro", u = "DC", a = "Corpo Sinestro", s = "Vilão", p = "Anel de poder amarelo baseado no medo", f = "O anel amarelo precisa de recarga e depende do medo para funcionar melhor", d = "Ex-Lanterna Verde que fundou seu próprio corpo baseado no medo." },
+	{ n = "Ra's al Ghul", u = "DC", a = "Liga das Sombras", s = "Vilão", p = "Combate treinado por séculos, longevidade via Poço de Lázaro", f = "O Poço de Lázaro tem efeitos colaterais que afetam sua sanidade a longo prazo", d = "Líder imortal da Liga das Sombras e antigo mentor de Batman." },
+	{ n = "General Zod", u = "DC", a = "Kryptonianos renegados", s = "Vilão", p = "Voo, força sobre-humana, visão de calor (sob sol amarelo)", f = "Kryptonita verde; perde poderes sob luz de sol vermelho", d = "Militar kryptoniano exilado que busca dominar a Terra." },
+	{ n = "Mulher-Gavião (Kendra Saunders)", u = "DC", a = "Liga da Justiça", s = "Heroína", p = "Voo com asas, força aumentada, maça Nth", f = "Depende das asas e do metal Nth para parte de seus poderes", d = "Guerreira reencarnada ligada a um antigo herói egípcio, luta com uma maça mística." },
+	{ n = "Martian Manhunter (J'onn J'onzz)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Telepatia, metamorfose, invisibilidade, força marciana", f = "Vulnerabilidade extrema ao fogo, herdada de um trauma de seu planeta natal", d = "Último marciano verde sobrevivente, um dos membros fundadores da Liga da Justiça." },
+	{ n = "Firestorm (Ronnie Raymond / Martin Stein)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Manipulação atômica e molecular, voo, disparos de energia", f = "Precisa que os dois hospedeiros estejam em sintonia para funcionar bem", d = "Fusão de dois homens em um único ser com controle sobre a matéria em nível atômico." },
+	{ n = "Cheetah (Barbara Minerva)", u = "DC", a = "Nenhuma", s = "Vilã", p = "Força, velocidade e garras felinas sobre-humanas", f = "A maldição que lhe deu poderes também a torna cada vez mais selvagem e instável", d = "Arqueóloga amaldiçoada que se tornou uma arqui-inimiga da Mulher-Maravilha." },
+	{ n = "Circe", u = "DC", a = "Nenhuma", s = "Vilã", p = "Magia poderosa, transformação de seres em animais", f = "Feitiços poderosos exigem tempo de preparo e concentração", d = "Feiticeira mitológica antiga e inimiga recorrente da Mulher-Maravilha." },
+	{ n = "Black Adam (Teth-Adam)", u = "DC", a = "Nenhuma / independente", s = "Anti-herói / Vilão", p = "Força, voo, raios e resistência concedidos por deuses egípcios", f = "Precisa dizer a palavra mágica 'Shazam' para se transformar de volta em humano", d = "Ex-campeão egípcio dos deuses que se tornou um antagonista implacável." },
+	{ n = "Doomsday", u = "DC", a = "Nenhuma", s = "Vilão", p = "Força e resistência quase ilimitadas, regeneração adaptativa", f = "Cada 'morte' faz seu corpo se adaptar, mas ainda pode ser contido ou enfraquecido taticamente", d = "Criatura kryptoniana criada geneticamente apenas para matar, famosa por derrotar Superman." },
+	{ n = "Metallo (John Corben)", u = "DC", a = "Nenhuma", s = "Vilão", p = "Corpo cibernético, núcleo de energia poderoso", f = "Seu núcleo geralmente é feito de kryptonita, o que pode ser explorado contra ele mesmo", d = "Vilão cibernético cujo núcleo de energia costuma ser fonte de kryptonita." },
+	{ n = "Solomon Grundy", u = "DC", a = "Nenhuma", s = "Vilão", p = "Força brutal, regeneração, resistência a dano físico", f = "Inteligência limitada; pode ser enganado com relativa facilidade", d = "Cadáver reanimado por magia de pântano, com força brutal e mente simples." },
+	{ n = "Etrigan, o Demônio", u = "DC", a = "Independente", s = "Anti-herói", p = "Magia demoníaca, força e resistência sobrenaturais, fogo infernal", f = "Está ligado a um humano (Jason Blood) e depende de versos mágicos para se transformar", d = "Demônio vinculado a um humano, invocado através de versos rimados." },
+	{ n = "Monstro do Pântano (Swamp Thing)", u = "DC", a = "Independente", s = "Anti-herói", p = "Controle sobre plantas, regeneração, força sobre-humana", f = "Poder enfraquece longe de áreas naturais e vegetação", d = "Guardião elemental ligado ao Verde, a força vital de toda a vida vegetal." },
+	{ n = "Booster Gold (Michael Carter)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Traje futurista, voo, campos de força, viagem no tempo", f = "Depende inteiramente da tecnologia do traje trazida do futuro", d = "Homem do futuro que trouxe tecnologia avançada para se tornar herói no presente." },
+	{ n = "Plastic Man (Eel O'Brian)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Elasticidade extrema, metamorfose corporal completa", f = "Produtos químicos ou solventes especiais podem afetar sua composição corporal", d = "Ex-criminoso transformado por produtos químicos, capaz de esticar e mudar de forma." },
+	{ n = "Capuz Vermelho (Jason Todd)", u = "DC", a = "Batfamília (independente)", s = "Anti-herói", p = "Combate treinado por Batman, uso de armas de fogo, resistência ao Poço de Lázaro", f = "Trauma de ter sido morto e ressuscitado o deixa mais violento que os outros da Batfamília", d = "Ex-Robin que morreu e voltou à vida, adotando métodos mais letais que Batman." },
+	{ n = "Estática (Virgil Hawkins)", u = "DC", a = "Independente", s = "Herói", p = "Controle eletromagnético, voo em disco metálico", f = "Poderes dependem de eletricidade; ambientes sem energia elétrica o limitam", d = "Adolescente que ganhou poderes eletromagnéticos após um evento químico em sua cidade." },
+	{ n = "Rainha Fera (Vixen)", u = "DC", a = "Liga da Justiça", s = "Heroína", p = "Absorve habilidades de qualquer animal através de um amuleto místico", f = "Poder depende inteiramente do amuleto Tantu Totem", d = "Heroína que canaliza os poderes do reino animal através de um artefato ancestral." },
+
+	-- ===================== DC (parte 2) =====================
+	{ n = "Ravena (Raven)", u = "DC", a = "Titãs", s = "Heroína / instável", p = "Magia sombria, telecinese, teletransporte, empatia", f = "Filha de um demônio; emoções fortes podem libertar seu lado demoníaco", d = "Meio-humana meio-demônio que reprime as próprias emoções para controlar poderes perigosos." },
+	{ n = "Mutano (Beast Boy)", u = "DC", a = "Titãs", s = "Herói", p = "Metamorfose em qualquer animal", f = "Assume as fraquezas físicas do animal em que se transforma", d = "Ex-membro dos Doom Patrol que pode se transformar em qualquer animal existente." },
+	{ n = "Kid Flash (Wally West)", u = "DC", a = "Titãs / Liga da Justiça", s = "Herói", p = "Supervelocidade, acesso à Força de Aceleração", f = "Menos experiente que Barry Allen; ainda aprendendo os limites do próprio poder", d = "Sobrinho de Iris West que se tornou o parceiro velocista de Flash." },
+	{ n = "Jesse Quick (Jesse Chambers)", u = "DC", a = "Liga da Justiça", s = "Heroína", p = "Supervelocidade através de fórmula química e Força de Aceleração", f = "Depende de fórmula especial em algumas versões de sua origem", d = "Velocista que herdou poderes de seus pais, ambos heróis da Era de Ouro." },
+	{ n = "Power Girl (Karen Starr)", u = "DC", a = "Liga da Justiça", s = "Heroína", p = "Voo, força e velocidade sobre-humanas, invulnerabilidade", f = "Kryptonita verde, assim como Superman e Supergirl", d = "Kryptoniana de uma Terra paralela, prima alternativa de Superman." },
+	{ n = "Caçadora (Huntress)", u = "DC", a = "Ave de Rapina", s = "Anti-heroína", p = "Combate corpo a corpo, besta de precisão, acrobacia", f = "Sem poderes sobre-humanos; métodos mais brutais que os de Batman a colocam em conflito com aliados", d = "Filha de um mafioso que se tornou uma justiceira implacável de Gotham." },
+	{ n = "Charada Silencioso (The Question)", u = "DC", a = "Independente", s = "Anti-herói", p = "Investigação obsessiva, combate treinado, máscara que oculta o rosto", f = "Sem poderes sobre-humanos; paranoia extrema o isola de aliados", d = "Detetive mascarado sem rosto visível, obcecado por conspirações e pela verdade." },
+	{ n = "Katana (Tatsu Yamashiro)", u = "DC", a = "Esquadrão Suicida", s = "Anti-heroína", p = "Mestra em espadas, espada Soultaker que aprisiona almas", f = "Sem poderes sobre-humanos; carrega a alma do marido falecido em sua espada, o que a atormenta", d = "Espadachim que carrega a espada mística Soultaker, capaz de aprisionar as almas de quem ela mata." },
+	{ n = "Aço (John Henry Irons)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Armadura de aço reforçado, marreta de energia, genialidade em engenharia", f = "Depende inteiramente da armadura; sem ela é um homem comum", d = "Engenheiro genial que construiu sua própria armadura para honrar a memória de Superman." },
+	{ n = "Átomo (Ray Palmer)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Redução de tamanho subatômico, força proporcional, cinto de encolhimento", f = "Extremamente vulnerável fisicamente quando reduzido a tamanhos microscópicos", d = "Físico que desenvolveu tecnologia para encolher seu próprio corpo até escalas subatômicas." },
+	{ n = "Tornado Vermelho (Red Tornado)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Controle de ventos e tornados, corpo androide, voo", f = "Vulnerável a ataques que corrompam seu núcleo androide", d = "Androide criado com tecnologia avançada, capaz de gerar ventos ciclônicos devastadores." },
+	{ n = "Homem-Elástico (Ralph Dibny)", u = "DC", a = "Liga da Justiça", s = "Herói", p = "Elasticidade corporal, faro detetivesco aguçado", f = "Depende do Gingold, substância rara que lhe deu os poderes, para mantê-los", d = "Detetive que ganhou elasticidade após beber uma substância rara chamada Gingold." },
+	{ n = "Senhor Milagre (Mister Miracle)", u = "DC", a = "Novos Deuses", s = "Herói", p = "Mestre em fugas, tecnologia de Nova Gênesis, Mother Box", f = "Trauma de infância em Apokolips ainda o assombra psicologicamente", d = "Escapista supremo de Nova Gênesis, considerado o maior artista da fuga do universo." },
+	{ n = "Big Barda", u = "DC", a = "Novos Deuses", s = "Heroína", p = "Força sobre-humana, Bastão-Megaraio de Apokolips", f = "Passado como soldada de elite de Apokolips ainda influencia sua visão de mundo", d = "Ex-líder das Fúrias Femininas de Apokolips que desertou para viver na Terra." },
+	{ n = "Lobo", u = "DC", a = "Independente / mercenário", s = "Anti-herói", p = "Força e regeneração quase ilimitadas, arsenal pesado, moto interestelar", f = "Comportamento caótico e violento o coloca em conflito frequente com quem contrata seus serviços", d = "Último de sua espécie, um mercenário interestelar brutal e caçador de recompensas." },
+	{ n = "Despero", u = "DC", a = "Nenhuma", s = "Vilão", p = "Telepatia poderosa, terceiro olho que causa medo, energia psíquica", f = "Obcecado em derrotar a Liga da Justiça, o que o torna previsível taticamente", d = "Tirano alienígena telepata que já dominou seu próprio planeta através do medo." },
+	{ n = "Anti-Monitor", u = "DC", a = "Nenhuma (entidade cósmica)", s = "Vilão cósmico", p = "Poder quase infinito, capaz de destruir universos inteiros", f = "Vinculado energeticamente ao seu oposto, o Monitor; enfraquece sem antimatéria suficiente", d = "Entidade cósmica de antimatéria responsável por destruir incontáveis universos do Multiverso." },
+	{ n = "Parallax", u = "DC", a = "Nenhuma (entidade do medo)", s = "Vilão cósmico", p = "Encarnação viva do medo, manipulação de energia amarela", f = "Precisa de um hospedeiro para agir fisicamente no universo", d = "Entidade cósmica primordial que representa o medo em todo o universo." },
+	{ n = "Raio Negro (Black Lightning)", u = "DC", a = "Liga da Justiça (ocasional)", s = "Herói", p = "Geração e controle de eletricidade, absorção de energia", f = "Uso excessivo de poder pode sobrecarregar seu próprio sistema nervoso", d = "Ex-professor e atleta olímpico que se tornou um dos primeiros heróis afro-americanos da DC." },
+	{ n = "Batwoman (Kate Kane)", u = "DC", a = "Batfamília", s = "Heroína", p = "Combate treinado, artes marciais, tecnologia própria", f = "Sem poderes sobre-humanos; depende de treinamento militar e equipamento", d = "Prima de Bruce Wayne, ex-militar que se tornou uma justiceira mascarada de Gotham." },
+	{ n = "Robin (Damian Wayne)", u = "DC", a = "Batfamília", s = "Herói", p = "Combate treinado desde criança pela Liga das Sombras, tático implacável", f = "Educação violenta o torna mais impulsivo e letal que outros Robins", d = "Filho de Batman e Talia al Ghul, criado para ser o assassino perfeito antes de se tornar herói." },
+	{ n = "Azrael (Jean-Paul Valley)", u = "DC", a = "Ordem de São Dumas", s = "Anti-herói", p = "Combate treinado por condicionamento, armadura de sistema de batalha", f = "Condicionamento psicológico da Ordem pode ser reativado, tornando-o instável", d = "Guerreiro criado por uma ordem secreta para ser um assassino sagrado, já substituiu Batman." },
+	{ n = "Homem-Morcego (Man-Bat)", u = "DC", a = "Nenhuma", s = "Vilão / Anti-herói", p = "Ecolocalização, voo, força e sentidos de morcego", f = "A transformação corrói lentamente a mente e o controle de Dr. Kirk Langstrom", d = "Cientista que se transformou permanentemente em uma criatura híbrida de morcego." },
+	{ n = "Crocodilo Assassino (Killer Croc)", u = "DC", a = "Nenhuma", s = "Vilão", p = "Força, resistência e regeneração reptilianas, mandíbula poderosa", f = "Aparência monstruosa o isola socialmente, alimentando raiva e ressentimento", d = "Criminoso com uma condição genética rara que lhe deu características reptilianas extremas." },
+	{ n = "Victor Zsasz", u = "DC", a = "Nenhuma", s = "Vilão", p = "Combate com facas, ausência total de empatia ou medo", f = "Sem poderes sobre-humanos; vulnerável como qualquer humano em combate direto", d = "Assassino em série que marca o próprio corpo com uma cicatriz para cada vítima." },
+	{ n = "Chapeleiro Louco (Mad Hatter)", u = "DC", a = "Nenhuma", s = "Vilão", p = "Tecnologia de controle mental através de chips e chapéus", f = "Sem poderes sobre-humanos; obsessão por Alice no País das Maravilhas o torna previsível", d = "Cientista obcecado pelo livro Alice no País das Maravilhas que usa tecnologia para controlar mentes." },
+	{ n = "Argila (Clayface)", u = "DC", a = "Nenhuma", s = "Vilão", p = "Corpo de argila moldável, metamorfose completa, força ajustável", f = "Temperaturas extremas e certos produtos químicos podem endurecer ou dissolver seu corpo", d = "Ator transformado em uma criatura de argila viva capaz de imitar qualquer forma." },
+}
+
+--======================================================
+-- BANCO DE DADOS DE LUGARES (planetas, reinos, cidades, dimensões)
+-- n = nome | u = universo | t = tipo | notavel = ligado a / notável por | d = descrição
+--======================================================
+local LUGARES_DADOS = {
+	-- ===================== MARVEL =====================
+	{ n = "Terra-616", u = "Marvel", t = "Realidade / Universo principal", notavel = "Universo onde se passam a maioria das histórias clássicas da Marvel", d = "A realidade central do multiverso Marvel, onde vivem a maioria dos heróis conhecidos." },
+	{ n = "Asgard", u = "Marvel", t = "Reino", notavel = "Lar de Thor, Odin e Loki", d = "Reino dos deuses nórdicos, um dos Nove Mundos ligados pela árvore Yggdrasil." },
+	{ n = "Wakanda", u = "Marvel", t = "Nação (Terra)", notavel = "Lar de Pantera Negra e maior reserva de vibranium do planeta", d = "Nação africana isolacionista e tecnologicamente avançada, escondida da vigilância global." },
+	{ n = "Sokovia", u = "Marvel", t = "País (Terra)", notavel = "Palco de conflitos entre os Vingadores e Ultron", d = "País fictício do Leste Europeu, marcado por guerra civil e experimentos de Hydra." },
+	{ n = "Knowhere", u = "Marvel", t = "Posto avançado espacial", notavel = "Base dos Guardiões da Galáxia", d = "Estação construída dentro da cabeça cortada de um Celestial ancestral, usada como posto comercial." },
+	{ n = "Titã", u = "Marvel", t = "Planeta", notavel = "Planeta natal de Thanos", d = "Mundo outrora avançado, devastado pela superpopulação antes da ascensão de Thanos." },
+	{ n = "Sakaar", u = "Marvel", t = "Planeta", notavel = "Onde Hulk lutou como gladiador para o Grão-Mestre", d = "Planeta caótico governado por um excêntrico chamado Grão-Mestre, cheio de detritos de portais." },
+	{ n = "Xandar", u = "Marvel", t = "Planeta", notavel = "Lar do Corpo Nova, destruído por Thanos", d = "Mundo avançado que sediava uma força policial interestelar, o Corpo Nova." },
+	{ n = "Zenn-La", u = "Marvel", t = "Planeta", notavel = "Planeta natal do Surfista Prateado", d = "Mundo utópico que quase foi devorado por Galactus antes de Norrin Radd se sacrificar." },
+	{ n = "Latveria", u = "Marvel", t = "País (Terra)", notavel = "Governado pelo Doutor Destino", d = "Pequena nação europeia sob o domínio absoluto do monarca Victor von Doom." },
+	{ n = "Muspelheim", u = "Marvel", t = "Reino", notavel = "Lar de Surtur, o gigante de fogo", d = "Um dos Nove Mundos, reino primordial do fogo e destruição." },
+	{ n = "Jotunheim", u = "Marvel", t = "Reino", notavel = "Lar dos Gigantes de Gelo, inimigos históricos de Asgard", d = "Mundo gelado habitado pelos Jotuns, antigos rivais dos asgardianos." },
+	{ n = "Vanaheim", u = "Marvel", t = "Reino", notavel = "Lar dos Vanir, aliados de Asgard", d = "Um dos Nove Mundos, habitado por uma raça de deuses aliados dos asgardianos." },
+	{ n = "Helheim", u = "Marvel", t = "Reino dos mortos", notavel = "Domínio de Hela em algumas versões da mitologia asgardiana", d = "Reino sombrio associado à morte dentro da cosmologia asgardiana." },
+	{ n = "Atlântida (Marvel)", u = "Marvel", t = "Reino submarino", notavel = "Lar de Namor", d = "Cidade-reino submersa habitada pelos Atlantes, governada pelo Príncipe Namor." },
+	{ n = "Nova York (Universo Marvel)", u = "Marvel", t = "Cidade", notavel = "Base dos Vingadores e do Homem-Aranha", d = "Principal cenário urbano da Marvel, palco de incontáveis batalhas entre heróis e vilões." },
+	{ n = "Helicarrier da S.H.I.E.L.D.", u = "Marvel", t = "Base móvel voadora", notavel = "Quartel-general operacional da S.H.I.E.L.D.", d = "Enorme porta-aviões voador usado como base de comando e vigilância global." },
+	{ n = "Krakoa", u = "Marvel", t = "Ilha viva / senciente", notavel = "Nação mutante soberana fundada pelos X-Men", d = "Ilha viva que desenvolveu consciência própria e se tornou o primeiro Estado mutante reconhecido." },
+	{ n = "Battleworld", u = "Marvel", t = "Planeta artificial", notavel = "Mundo composto de fragmentos de realidades destruídas", d = "Planeta criado a partir de pedaços de universos colapsados, unidos por um ser todo-poderoso." },
+	{ n = "Dimensão Espelho", u = "Marvel", t = "Dimensão mística", notavel = "Reino visitado com frequência pelo Doutor Estranho", d = "Realidade paralela onde as leis físicas podem ser manipuladas livremente pela magia." },
+	{ n = "K'un-Lun", u = "Marvel", t = "Cidade mística dimensional", notavel = "Lar de treinamento do Punho de Ferro", d = "Cidade mítica que só aparece na Terra a cada certo período, famosa por seus monges guerreiros." },
+	{ n = "Zona Negativa", u = "Marvel", t = "Dimensão paralela", notavel = "Prisão dimensional usada pelo Quarteto Fantástico e domínio de Annihilus", d = "Universo antimatéria hostil, usado como prisão de segurança máxima para ameaças cósmicas." },
+	{ n = "Contra-Terra (Counter-Earth)", u = "Marvel", t = "Planeta", notavel = "Cópia da Terra criada pelo Alto Evolucionário", d = "Réplica artificial do planeta Terra, criada como experimento genético por um cientista cósmico." },
+	{ n = "Novo Asgard", u = "Marvel", t = "Vila / assentamento (Terra)", notavel = "Novo lar dos asgardianos refugiados na Noruega", d = "Assentamento costeiro na Noruega onde os sobreviventes de Asgard reconstruíram sua sociedade." },
+
+	-- ===================== DC =====================
+	{ n = "Krypton", u = "DC", t = "Planeta (destruído)", notavel = "Planeta natal de Superman e Supergirl", d = "Mundo avançado que foi destruído pouco depois do envio de Kal-El à Terra." },
+	{ n = "Apokolips", u = "DC", t = "Planeta", notavel = "Domínio de Darkseid", d = "Mundo industrial sombrio, governado com tirania absoluta pelo Novo Deus Darkseid." },
+	{ n = "New Genesis", u = "DC", t = "Planeta", notavel = "Rival utópico de Apokolips, lar dos Novos Deuses do bem", d = "Planeta pacífico e avançado, oposto ideológico a Apokolips na guerra entre os Novos Deuses." },
+	{ n = "Themyscira", u = "DC", t = "Ilha", notavel = "Lar das Amazonas e da Mulher-Maravilha", d = "Ilha paradisíaca e oculta, habitada exclusivamente por guerreiras amazonas imortais." },
+	{ n = "Atlântida (DC)", u = "DC", t = "Reino submarino", notavel = "Reino de Aquaman e Mera", d = "Cidade-reino submersa governada pela realeza atlante, incluindo Arthur Curry." },
+	{ n = "Gotham City", u = "DC", t = "Cidade", notavel = "Lar de Batman", d = "Metrópole sombria e marcada pela corrupção, cenário natural do combate ao crime de Batman." },
+	{ n = "Metrópolis", u = "DC", t = "Cidade", notavel = "Lar de Superman", d = "Cidade brilhante e próspera, oposto estético e temático de Gotham City." },
+	{ n = "Central City", u = "DC", t = "Cidade", notavel = "Lar do Flash", d = "Cidade sede do laboratório S.T.A.R., onde Barry Allen ganhou seus poderes." },
+	{ n = "Coast City", u = "DC", t = "Cidade", notavel = "Lar de Hal Jordan, o Lanterna Verde", d = "Cidade litorânea associada à origem e às aventuras do Lanterna Verde." },
+	{ n = "Star City", u = "DC", t = "Cidade", notavel = "Lar do Arqueiro Verde", d = "Cidade marcada por desigualdade social, cenário de justiça pelas próprias mãos de Oliver Queen." },
+	{ n = "Oa", u = "DC", t = "Planeta", notavel = "Sede do Corpo dos Lanternas e dos Guardiões do Universo", d = "Planeta central da galáxia, quartel-general de toda a Tropa dos Lanternas." },
+	{ n = "Fawcett City", u = "DC", t = "Cidade", notavel = "Lar de Shazam e da Família Shazam", d = "Cidade fictícia associada às histórias do herói Billy Batson." },
+	{ n = "Asilo Arkham", u = "DC", t = "Instituição psiquiátrica", notavel = "Prende os inimigos insanos de Batman, como o Coringa", d = "Hospício de segurança máxima de Gotham, famoso por reincidentes fugas de vilões." },
+	{ n = "Bludhaven", u = "DC", t = "Cidade", notavel = "Protegida por Asa Noturna", d = "Cidade vizinha a Gotham, ainda mais corrupta e decadente." },
+	{ n = "Belle Reve", u = "DC", t = "Prisão de segurança máxima", notavel = "Base de recrutamento do Esquadrão Suicida", d = "Penitenciária onde criminosos superpoderosos são recrutados para missões secretas." },
+	{ n = "Multiverso DC", u = "DC", t = "Realidade / Multiverso", notavel = "Contém infinitas Terras paralelas, como Terra-1 e Terra-2", d = "Estrutura cósmica que conecta inúmeras realidades alternativas dentro da DC." },
+	{ n = "Terra-2", u = "DC", t = "Realidade paralela", notavel = "Dimensão alternativa clássica com versões diferentes de heróis conhecidos", d = "Uma das Terras paralelas mais icônicas do multiverso DC." },
+	{ n = "Kahndaq", u = "DC", t = "Nação (Terra)", notavel = "Lar de Black Adam", d = "Nação fictícia do Oriente Médio com raízes na mitologia egípcia." },
+	{ n = "Zona Fantasma", u = "DC", t = "Dimensão prisão", notavel = "Usada por kryptonianos para aprisionar criminosos, incluindo o General Zod", d = "Realidade dimensional extradimensional criada por cientistas kryptonianos como prisão." },
+	{ n = "Torre de Vigia (Watchtower)", u = "DC", t = "Base espacial", notavel = "Quartel-general orbital da Liga da Justiça", d = "Estação espacial usada pela Liga da Justiça para vigiar e proteger a Terra." },
+	{ n = "Nanda Parbat", u = "DC", t = "Cidade mística oculta", notavel = "Lar espiritual ligado a Rama Kushna e a treinamentos místicos", d = "Cidade escondida nas montanhas, santuário de paz espiritual e treinamento de guerreiros místicos." },
+	{ n = "Colu", u = "DC", t = "Planeta", notavel = "Planeta natal de Brainiac", d = "Mundo tecnologicamente avançado, destruído e posteriormente miniaturizado por Brainiac em sua coleção." },
+	{ n = "Cidade Esmeralda (Emerald City / QG dos Lanternas na Terra)", u = "DC", t = "Base regional", notavel = "Ligada às operações terrestres do Corpo dos Lanternas", d = "Base de operações usada por Lanternas Verdes durante missões na Terra." },
+	{ n = "Blüdhaven Harbor", u = "DC", t = "Distrito portuário", notavel = "Área portuária perigosa de Bludhaven", d = "Zona industrial decadente conhecida por atividade criminosa intensa na cidade de Bludhaven." },
+}
+
+--======================================================
+-- FUNÇÕES DE BUSCA
+--======================================================
+
+local mapaAcentos = {
+	["á"] = "a", ["à"] = "a", ["ã"] = "a", ["â"] = "a",
+	["é"] = "e", ["ê"] = "e",
+	["í"] = "i",
+	["ó"] = "o", ["ô"] = "o", ["õ"] = "o",
+	["ú"] = "u",
+	["ç"] = "c",
+}
+
+local function normalizar(texto)
+	texto = texto:lower()
+	for acentuado, simples in pairs(mapaAcentos) do
+		texto = texto:gsub(acentuado, simples)
+	end
+	return texto
+end
+
+local PALAVRAS_IGNORADAS = {
+	["quem"] = true, ["qual"] = true, ["quais"] = true, ["que"] = true,
+	["onde"] = true, ["como"] = true, ["sao"] = true, ["tem"] = true,
+	["este"] = true, ["esta"] = true, ["esse"] = true, ["essa"] = true,
+	["seus"] = true, ["suas"] = true, ["sobre"] = true, ["fale"] = true,
+	["dele"] = true, ["dela"] = true, ["para"] = true, ["uma"] = true,
+	["um"] = true, ["dos"] = true, ["das"] = true, ["com"] = true,
+	["personagem"] = true, ["personagens"] = true, ["me"] = true,
+	["diga"] = true, ["voce"] = true, ["poderia"] = true, ["gostaria"] = true,
+	["saber"] = true, ["e"] = true,
+}
+
+local function tokenizar(texto)
+	local tokens = {}
+	for palavra in texto:gmatch("%a+") do
+		if #palavra > 2 and not PALAVRAS_IGNORADAS[palavra] then
+			table.insert(tokens, palavra)
+		end
+	end
+	return tokens
+end
+
+-- Pré-computa o texto de busca normalizado de cada personagem
+-- (nome + universo + afiliação + status + poderes + fraqueza + descrição)
+for _, personagem in ipairs(BANCO_DE_DADOS) do
+	personagem._categoria = "Personagem"
+	personagem._textoBusca = normalizar(
+		personagem.n .. " " .. personagem.u .. " " .. personagem.a .. " "
+		.. personagem.s .. " " .. personagem.p .. " " .. personagem.f .. " " .. personagem.d
+	)
+	personagem._nomeBusca = normalizar(personagem.n)
+end
+
+-- Pré-computa o texto de busca normalizado de cada lugar
+-- (nome + universo + tipo + notável por + descrição)
+for _, lugar in ipairs(LUGARES_DADOS) do
+	lugar._categoria = "Lugar"
+	lugar._textoBusca = normalizar(
+		lugar.n .. " " .. lugar.u .. " " .. lugar.t .. " " .. lugar.notavel .. " " .. lugar.d
+	)
+	lugar._nomeBusca = normalizar(lugar.n)
+end
+
+-- Índice combinado: personagens + lugares, usado pela busca da Enciclopédia
+local TUDO = {}
+for _, personagem in ipairs(BANCO_DE_DADOS) do
+	table.insert(TUDO, personagem)
+end
+for _, lugar in ipairs(LUGARES_DADOS) do
+	table.insert(TUDO, lugar)
+end
+
+local function pesquisar(pergunta)
+	local textoNormalizado = normalizar(pergunta)
+	local tokens = tokenizar(textoNormalizado)
+
+	if #tokens == 0 then
+		return {}
+	end
+
+	local resultados = {}
+	for _, item in ipairs(TUDO) do
+		local pontuacao = 0
+
+		for _, token in ipairs(tokens) do
+			if item._textoBusca:find(token, 1, true) then
+				pontuacao = pontuacao + 1
+				if item._nomeBusca:find(token, 1, true) then
+					pontuacao = pontuacao + 3 -- bônus se o token bate no nome
+				end
+			elseif #token > 4 then
+				-- tenta lidar com plural simples ("viloes" -> "vilao" não bate, então tenta sem o "s")
+				local tokenSingular = token:sub(1, -2)
+				if #tokenSingular > 3 and item._textoBusca:find(tokenSingular, 1, true) then
+					pontuacao = pontuacao + 1
+				end
+			end
+		end
+
+		if pontuacao > 0 then
+			table.insert(resultados, { item = item, pontuacao = pontuacao })
+		end
+	end
+
+	table.sort(resultados, function(a, b)
+		return a.pontuacao > b.pontuacao
+	end)
+
+	local final = {}
+	for i, resultado in ipairs(resultados) do
+		if i > CONFIG.MaxResultados then
+			break
+		end
+		table.insert(final, resultado.item)
+	end
+
+	return final
+end
+
+-- Busca dedicada apenas a personagens (usada pela aba Ações): retorna o melhor personagem
+-- que combina com o texto digitado, ou nil se nada bater.
+local function pesquisarPersonagem(pergunta)
+	local textoNormalizado = normalizar(pergunta)
+	local tokens = tokenizar(textoNormalizado)
+
+	if #tokens == 0 then
+		return nil
+	end
+
+	local melhor, melhorPontuacao = nil, 0
+	for _, personagem in ipairs(BANCO_DE_DADOS) do
+		local pontuacao = 0
+		for _, token in ipairs(tokens) do
+			if personagem._nomeBusca:find(token, 1, true) then
+				pontuacao = pontuacao + 3
+			elseif personagem._textoBusca:find(token, 1, true) then
+				pontuacao = pontuacao + 1
+			end
+		end
+		-- bônus extra se o texto digitado inteiro (normalizado) está contido no nome
+		if personagem._nomeBusca:find(textoNormalizado, 1, true) then
+			pontuacao = pontuacao + 5
+		end
+		if pontuacao > melhorPontuacao then
+			melhor = personagem
+			melhorPontuacao = pontuacao
+		end
+	end
+
+	return melhor
+end
+
+--======================================================
+-- PERSONALIDADES E AÇÕES (usado na aba "Ações")
+-- estilo = como o personagem fala/age | acoes = lista de golpes/ações narrados na
+-- voz do personagem. Cada ação é exibida cercada por pontos no começo e no fim.
+--======================================================
+local PERSONALIDADES_ACOES = {
+	["Flash (Barry Allen)"] = {
+		estilo = "Fala rápido, gira muitas frases ao mesmo tempo, é otimista, gentil e sempre tenta aliviar o clima com uma piadinha antes de sair correndo para resolver tudo.",
+		acoes = {
+			"Começo a girar em alta velocidade assim carregando joules e descarrego no meu oponente assim lançando um raio nele",
+			"Corro em círculos ao redor do inimigo até criar um pequeno tornado, prendendo ele no lugar enquanto eu decido o próximo golpe",
+			"Vibro minhas moléculas tão rápido que atravesso a parede bem na frente dele, só pra ele ver que eu 'nem estava lá'",
+			"Dou uma sequência de socos tão rápidos que pra qualquer um parece que só teve um soco só",
+			"Puxo energia da Força de Aceleração e corro até o horizonte e volto antes mesmo dele perceber que eu sumi",
+			"Corro em zigue-zague tão rápido que crio várias imagens residuais minhas, confundindo o inimigo sobre onde eu realmente estou",
+			"Vibro a mão tão rápido que ela atravessa o peito do oponente sem machucar de verdade, só pra provar um ponto e recuar na hora",
+		},
+	},
+	["Superman (Clark Kent / Kal-El)"] = {
+		estilo = "Fala com calma, firmeza e gentileza, sempre tentando inspirar confiança e proteger os inocentes antes de pensar em si mesmo; nunca é arrogante com seu próprio poder.",
+		acoes = {
+			"Decolo até as nuvens e desço em alta velocidade, socando o chão bem na frente do inimigo pra abalar o equilíbrio dele",
+			"Foco minha visão de calor e disparo dois raios ardentes direto no alvo, com cuidado pra não destruir mais do que o necessário",
+			"Seguro o golpe do oponente com uma mão só e devolvo o impacto multiplicado, sem nem me esforçar muito",
+			"Solto uma rajada de sopro gelado da minha respiração congelante pra imobilizar tudo ao redor",
+			"Voo em círculos ao redor do inimigo criando um pequeno furacão, sem machucar quem está por perto",
+			"Uso a supervisão pra enxergar através das paredes e prevejo o próximo movimento antes mesmo dele agir",
+		},
+	},
+	["Batman (Bruce Wayne)"] = {
+		estilo = "Fala pouco, é seco, calculista e intimidador; cada frase parece um aviso e ele sempre já pensou três passos à frente antes de agir.",
+		acoes = {
+			"Jogo uma bomba de fumaça no chão e desapareço nas sombras antes do inimigo perceber",
+			"Arremesso um batarangue certeiro que desarma a arma da mão do oponente",
+			"Uso o gancho pra me lançar por trás dele e aplico um golpe na nuca, deixando ele desacordado",
+			"Analiso os pontos fracos do adversário em segundos e ataco exatamente onde ele não espera",
+			"Aciono um dispositivo sônico escondido na manga pra desorientar o inimigo antes de avançar",
+			"Sussurro uma ameaça fria e calculada, deixando claro que ele já perdeu antes mesmo de perceber",
+		},
+	},
+	["Mulher-Maravilha (Diana Prince)"] = {
+		estilo = "Fala com nobreza, compaixão e determinação, tratando até inimigos com respeito, mas sem hesitar em usar toda sua força quando é necessário proteger os inocentes.",
+		acoes = {
+			"Ergo meu Laço da Verdade e prendo o inimigo, obrigando ele a revelar suas verdadeiras intenções",
+			"Bloqueio a rajada de energia com meus braceletes e devolvo o impacto com um golpe amazônico",
+			"Avanço com minha espada em um giro certeiro, cortando o ar antes de acertar o oponente de raspão",
+			"Ergo meu escudo e avanço em linha reta, empurrando tudo que estiver no meu caminho",
+			"Salto no ar com força amazônica e desço com um golpe que racha o chão ao redor",
+			"Bato meus braceletes um contra o outro, criando uma onda de choque sônica que derruba o inimigo",
+		},
+	},
+	["Homem-Aranha (Peter Parker)"] = {
+		estilo = "Fala rápido, nervoso e cheio de piadinhas mesmo no meio do perigo, usando humor pra disfarçar a pressão e sempre tentando fazer o certo mesmo com medo.",
+		acoes = {
+			"Disparo uma teia grudenta bem na cara do vilão, só pra ele parar de falar por um segundo",
+			"Salto entre os prédios e desço de cabeça pra cima, surpreendendo o inimigo com um chute giratório",
+			"Meu sentido aranha formiga e eu desvio na última hora, prendendo o braço dele numa teia antes que ele perceba",
+			"Balanço de teia em teia até ganhar impulso e arremesso o oponente contra uma parede com um golpe certeiro",
+			"Grudo os pés do inimigo no chão com teia grossa e solto uma piadinha enquanto ele tenta se soltar",
+			"Faço um mortal no ar pra desviar do ataque e devolvo com um soco reforçado pela força aracnídea",
+		},
+	},
+	["Thor"] = {
+		estilo = "Fala de forma grandiosa e orgulhosa, como um verdadeiro príncipe de Asgard, mas com bom humor e lealdade genuína aos amigos, sempre celebrando a batalha.",
+		acoes = {
+			"Giro Mjolnir com força total e arremesso um raio ensurdecedor bem no meio do peito do inimigo",
+			"Bato o martelo no chão criando uma onda de choque que derruba tudo ao redor",
+			"Invoco os ventos da tempestade e desço voando com Mjolnir à frente, atingindo o alvo em cheio",
+			"Grito um trovão de guerra e avanço, decidido a provar por que sou digno de empunhar meu martelo",
+			"Arremesso Mjolnir em linha reta e o chamo de volta pela mão, atravessando o inimigo pelo caminho",
+			"Ergo o machado Stormbreaker e abro um portal do Bifrost bem atrás do oponente, surpreendendo ele por trás",
+		},
+	},
+	["Hulk (Bruce Banner)"] = {
+		estilo = "Fala em frases curtas e simples, gritando quando está com raiva, focado apenas em esmagar quem ameaça as pessoas que ele protege.",
+		acoes = {
+			"HULK PEGA INIMIGO E JOGA LONGE COM TODA FORÇA",
+			"HULK BATE MÃOS NO CHÃO E FAZ TERRA TREMER, DERRUBANDO TODO MUNDO PERTO",
+			"HULK SEGURA GOLPE COM UMA MÃO E ESMAGA COM A OUTRA",
+			"HULK PULA BEM ALTO E CAI COM TUDO EM CIMA DO INIMIGO",
+			"HULK BATE PALMAS BEM FORTE E CRIA VENTO QUE DERRUBA TUDO PERTO",
+			"HULK PEGA PEDRA GIGANTE E ARREMESSA NO INIMIGO SEM PENSAR DUAS VEZES",
+		},
+	},
+	["Wolverine (Logan)"] = {
+		estilo = "Fala grosso, direto e sarcástico, sem paciência para conversa fiada, sempre pronto pra briga mesmo cansado ou ferido.",
+		acoes = {
+			"Estico minhas garras de adamantium com um som metálico seco e avanço sem hesitar",
+			"Corto o ar em um golpe cruzado, confiando que minha regeneração aguenta qualquer contra-ataque",
+			"Absorvo o soco do inimigo, sinto meus ossos estalarem, e devolvo com três cortes rápidos",
+			"Fareijo o próximo movimento do adversário antes mesmo dele decidir atacar, e me antecipo",
+			"Rosno baixinho, encaro o inimigo e digo que ele devia ter fugido enquanto podia",
+			"Dou um salto pra frente cravando as garras nos ombros do oponente e giro ele contra o chão",
+		},
+	},
+	["Doutor Estranho (Stephen Strange)"] = {
+		estilo = "Fala de forma culta, calma e um pouco arrogante, escolhendo bem as palavras como se cada frase fosse um feitiço em potencial.",
+		acoes = {
+			"Desenho símbolos místicos flamejantes no ar com as mãos e disparo um raio de energia arcana",
+			"Abro um portal dimensional atrás do inimigo e o empurro através dele antes que perceba",
+			"Invoco os Cabos do Cyttorak para prender o oponente em correntes de energia pura",
+			"Levito o Manto da Levitação para me proteger enquanto teço um feitiço de contra-ataque",
+			"Recito um feitiço de Hoggoth e ergo um escudo dourado giratório bem na hora do ataque",
+			"Congelo o tempo por uma fração de segundo com o Olho de Agamotto e reposiciono o combate a meu favor",
+		},
+	},
+	["Homem de Ferro (Tony Stark)"] = {
+		estilo = "Fala de forma espirituosa, confiante e cheia de sarcasmo, sempre soltando uma piada mesmo em situações extremas, mas com um plano genial por trás.",
+		acoes = {
+			"Aciono os repulsores das mãos e disparo um feixe de energia concentrado direto no peito do inimigo",
+			"Ativo o modo de voo e faço uma manobra evasiva antes de disparar mísseis teleguiados",
+			"Reforço os campos de força da armadura e avanço em um golpe corpo a corpo blindado",
+			"Peço pra JARVIS calcular a trajetória perfeita e disparo o repulsor unificado do peito",
+			"Solto uma rede de nanodrones que cercam o inimigo enquanto eu faço um comentário sarcástico qualquer",
+			"Ativo o modo de combate máximo da armadura e avanço em linha reta absorvendo os golpes que vierem",
+		},
+	},
+	["Capitão América (Steve Rogers)"] = {
+		estilo = "Fala com firmeza, honra e liderança, sempre motivando os aliados e nunca recuando diante de uma injustiça, mesmo em desvantagem.",
+		acoes = {
+			"Arremesso meu escudo de vibranium em um giro perfeito, acertando o inimigo e voltando pra minha mão",
+			"Uso o escudo pra bloquear o golpe e avanço com um soco certeiro logo em seguida",
+			"Faço uma rasteira rápida e prendo o oponente no chão com o peso do meu corpo",
+			"Levanto o escudo bem alto e grito pros aliados se reagruparem antes de avançar em conjunto",
+			"Bato o escudo no chão criando uma onda de choque que desequilibra quem estiver por perto",
+			"Digo 'eu posso fazer isso o dia todo' e avanço com uma sequência de golpes calculados e firmes",
+		},
+	},
+	["Deadpool (Wade Wilson)"] = {
+		estilo = "Fala sem parar, quebra a quarta parede, faz piada até levando um tiro, e trata a violência mais absurda como se fosse a coisa mais normal do mundo.",
+		acoes = {
+			"Saco minhas katanas e faço um showzinho de giros bem antes de cortar o inimigo, porque drama importa",
+			"Levo um tiro no peito, reclamo bem alto que doeu, e atiro de volta igual não tivesse acontecido nada",
+			"Jogo uma piada horrível pro inimigo se distrair e aproveito pra dar um chute surpresa",
+			"Perco um braço, faço piada sobre isso, e continuo lutando com o que sobrou até ele regenerar",
+			"Comento com o leitor (ou seja lá quem esteja assistindo) que esse golpe vai doer bastante nele, e acerto em cheio",
+			"Saco duas pistolas ao mesmo tempo e atiro rindo feito bobo enquanto canto uma musiquinha qualquer",
+		},
+	},
+	["Coringa"] = {
+		estilo = "Fala de forma caótica, teatral e imprevisível, rindo no meio das próprias frases, tratando violência e crueldade como uma grande piada cósmica.",
+		acoes = {
+			"Solto uma gargalhada e jogo gás do riso no rosto do inimigo, só pra ver a cara de pânico dele",
+			"Escondo uma faca na manga e faço uma pergunta idiota antes de cravar ela no oponente distraído",
+			"Aperto um botão de brinquedo bobo que na verdade ativa uma armadilha explosiva escondida por perto",
+			"Aponto minha arma de flor e, ao invés de água, solto ácido corrosivo bem na cara de quem duvidar de mim",
+			"Bato palmas devagar, aplaudindo o inimigo, antes de arremessar cartas afiadas escondidas na manga",
+			"Conto uma piada longa e sem graça só pra baixar a guarda dele, e aproveito o final pra dar o golpe",
+		},
+	},
+	["Harley Quinn"] = {
+		estilo = "Fala de forma animada, brincalhona e imprevisível, misturando fofura com violência repentina, sempre soltando gírias e risadinhas no meio da luta.",
+		acoes = {
+			"Balanço minha marreta gigante com as duas mãos e grito 'uhuul!' bem na hora do impacto",
+			"Dou um mortal pra trás só de exibição e aproveito o impulso pra acertar um chute giratório",
+			"Tiro uma pistola cheia de confete explosivo e atiro rindo igual não fosse nada demais",
+			"Faço beicinho de coitadinha pra distrair o inimigo e aproveito pra dar uma cotovelada surpresa",
+			"Faço uma cambalhota fofa pra debochar do inimigo e no final da cambalhota já solto um chute na cara dele",
+			"Grito 'pega pega!' enquanto corro em zigue-zague e depois viro de repente pra acertar um golpe surpresa",
+		},
+	},
+	["Darkseid"] = {
+		estilo = "Fala pausadamente, com voz grave e imponente, tratando tudo com desprezo frio, como um tirano que já venceu antes mesmo da luta começar.",
+		acoes = {
+			"Disparo meus Raios Ômega dos olhos, que perseguem o inimigo até onde quer que ele se esconda",
+			"Ergo minha mão e ordeno que Apokolips inteira treme só de sentir minha presença",
+			"Avanço um passo pesado e o chão racha embaixo dos meus pés só pela minha força",
+			"Sussurro que resistência é inútil enquanto absorvo o ataque como se fosse uma brisa",
+			"Abro um Tubo de Fogo bem atrás do inimigo, prometendo que ele nunca mais verá seu próprio mundo",
+			"Encaro o oponente em silêncio absoluto por um segundo, e então descarrego os Raios Ômega sem aviso",
+		},
+	},
+	["Thanos"] = {
+		estilo = "Fala com calma filosófica e convicção absoluta, como alguém que acredita profundamente estar fazendo o certo, mesmo sendo temido por todos.",
+		acoes = {
+			"Estalo os dedos da Manopla do Infinito, convicto de que o equilíbrio exige sacrifício",
+			"Avanço com a Lâmina Dupla girando, aparando cada golpe do inimigo com calma quase serena",
+			"Ergo a mão com a Manopla e absorvo o ataque, comentando como aquilo era 'inevitável'",
+			"Uso a Joia do Poder pra esmagar o chão ao redor do oponente com uma onda de força pura",
+			"Uso a Joia do Tempo pra desfazer o próprio erro e corrigir minha postura de combate no meio do golpe",
+			"Seguro o punho do inimigo no ar, olho nos olhos dele com pena genuína, e digo que ele deveria ter se rendido",
+		},
+	},
+	["Loki"] = {
+		estilo = "Fala de forma sedutora, sarcástica e cheia de duplo sentido, sempre tramando algo nas entrelinhas e adorando o caos que provoca.",
+		acoes = {
+			"Crio três ilusões perfeitas de mim mesmo pra confundir o inimigo sobre qual é o verdadeiro Loki",
+			"Sussurro uma mentira tão convincente que o oponente hesita por um segundo, tempo suficiente pra eu atacar",
+			"Faço uma reverência irônica e desapareço em um brilho verde, reaparecendo direto atrás dele",
+			"Conjuro adagas de energia e as arremesso enquanto solto um comentário sarcástico sobre a luta",
+			"Transformo minha aparência na do próprio aliado do inimigo, só pra ver a cara de confusão dele",
+			"Aplaudo devagar o esforço do oponente antes de fazer o chão embaixo dele desaparecer numa ilusão",
+		},
+	},
+	["Feiticeira Escarlate (Wanda Maximoff)"] = {
+		estilo = "Fala com intensidade emocional, ora doce ora sombria, como alguém carregando um poder maior do que consegue controlar completamente.",
+		acoes = {
+			"Ergo as mãos e envolvo o inimigo numa névoa vermelha de magia do caos, distorcendo a realidade ao redor dele",
+			"Arremesso uma esfera de energia carmesim que explode em ondas de força pura",
+			"Uso telecinese pra erguer destroços do chão e lançar tudo contra o oponente de uma vez",
+			"Sussurro um feitiço baixinho e a mente do inimigo começa a duvidar do que é real",
+			"Fecho os olhos por um instante e reescrevo pequenas partes da realidade ao redor pra virar o combate a meu favor",
+			"Ergo as mãos trêmulas e um véu vermelho envolve tudo, fazendo o chão flutuar embaixo do inimigo",
+		},
+	},
+	["Lanterna Verde (Hal Jordan)"] = {
+		estilo = "Fala com confiança destemida e um toque de arrogância de piloto de caça, sempre confiante na força de vontade por trás do próprio anel.",
+		acoes = {
+			"Concentro minha vontade e crio um enorme punho de energia verde que soca o inimigo à distância",
+			"Formo um escudo translúcido bem na hora certa pra bloquear o ataque e sorrio atrás dele",
+			"Construo uma metralhadora gigante de luz verde e disparo uma saraivada de energia",
+			"Recito o juramento do anel enquanto recarrego, ganhando um segundo de fôlego antes do próximo golpe",
+			"Crio uma rede de energia verde no chão pra prender os pés do inimigo antes de avançar",
+			"Construo um caminhão de energia e passo por cima do oponente só pra fazer uma piadinha depois",
+		},
+	},
+	["Aquaman (Arthur Curry)"] = {
+		estilo = "Fala de forma direta e confiante, com um toque de humor autodepreciativo, mas assume seriedade total quando o assunto é proteger Atlântida ou a Terra.",
+		acoes = {
+			"Invoco um cardume de criaturas marinhas pra atacar o inimigo em conjunto comigo",
+			"Giro meu tridente com força total e desço um golpe certeiro sobre o oponente",
+			"Grito uma ordem telepática pra qualquer vida marinha por perto vir em meu auxílio",
+			"Avanço nadando em alta velocidade debaixo d'água e emerjo com um soco surpresa",
+			"Chamo uma coluna de água do oceano e a transformo numa lança líquida certeira",
+			"Cravo o tridente no chão e uma onda de choque atlante se espalha em todas as direções",
+		},
+	},
+	["Shazam (Billy Batson)"] = {
+		estilo = "Fala como um adolescente animado dentro do corpo de um herói adulto, se divertindo com os próprios poderes e tratando tudo com entusiasmo de criança.",
+		acoes = {
+			"Grito 'SHAZAM!' e um raio cai bem em cima de mim, recarregando meus poderes na hora",
+			"Voo em círculos rindo animado antes de mergulhar num soco relâmpago no chão perto do inimigo",
+			"Disparo um raio elétrico direto das mãos, ainda meio surpreso com o próprio poder",
+			"Uso a força dos deuses pra erguer um carro e jogar longe do caminho, tudo empolgado",
+			"Bato palmas criando um trovão sônico só pra ver a cara de espanto do inimigo",
+			"Voo direto contra o oponente gritando de animação, com o punho carregado de eletricidade",
+		},
+	},
+	["Ciborgue (Victor Stone)"] = {
+		estilo = "Fala de forma técnica e confiante, mas carrega um peso emocional sobre ter perdido parte da própria humanidade, sempre tentando provar que ainda é uma pessoa por dentro.",
+		acoes = {
+			"Transformo meu braço num canhão de sonar e disparo uma rajada concentrada de energia",
+			"Hackeio os sistemas eletrônicos próximos pra desativar qualquer arma ou veículo do inimigo",
+			"Ativo meus propulsores e avanço em alta velocidade pra um soco blindado",
+			"Projeto um escudo de energia com meu próprio corpo pra proteger um aliado por perto",
+			"Reconfiguro meu braço num canhão de plasma e aviso, num tom calmo, que é melhor ele recuar",
+			"Analiso os padrões de ataque do inimigo em milissegundos e adapto minha armadura pra neutralizá-los",
+		},
+	},
+	["She-Hulk (Jennifer Walters)"] = {
+		estilo = "Fala com confiança espirituosa, direta e cheia de personalidade, sem papas na língua, e adora provar que é tão forte (ou mais) que o próprio primo Hulk.",
+		acoes = {
+			"Seguro o soco do inimigo com uma mão só e comento que ele precisa treinar mais",
+			"Ergo um carro do chão só pra provar um ponto e jogo ele pro lado do caminho",
+			"Dou um salto poderoso e aterrisso bem na frente do oponente, criando uma onda de choque",
+			"Cruzo os braços, sorrio confiante, e aviso que ele vai se arrepender de ter me subestimado",
+			"Levanto o oponente pelo colarinho, encaro nos olhos, e pergunto se ele quer mesmo continuar isso",
+			"Bato as duas mãos com força total, criando uma onda de pressão que joga tudo ao redor pra trás",
+		},
+	},
+	["Namor"] = {
+		estilo = "Fala com orgulho régio e desdém por quem não respeita Atlântida, tratando a superfície com desconfiança, mas com um código de honra rígido.",
+		acoes = {
+			"Ergo as mãos e chamo uma onda gigante do oceano pra engolir o inimigo",
+			"Voo baixo e rápido, rasante à água, antes de subir em disparada pra um soco vindo de cima",
+			"Grito uma ordem em atlante e criaturas marinhas cercam meu oponente",
+			"Cruzo os braços com desdém e digo que ele nem merecia a honra de me enfrentar",
+			"Mergulho de cabeça na água e emerjo direto embaixo do oponente com um soco vertical",
+			"Ergo uma coluna de água congelada com a força da correnteza e a arremesso como uma lança",
+		},
+	},
+	["Pantera Negra (T'Challa)"] = {
+		estilo = "Fala com sabedoria régia, calma e disciplina, tratando cada batalha como uma responsabilidade para com Wakanda e seu povo.",
+		acoes = {
+			"Absorvo o impacto do golpe com o traje de vibranium e devolvo a energia em um soco reforçado",
+			"Retraio as garras vibranium e avanço em um golpe cruzado silencioso",
+			"Uso os reflexos aprimorados pela Erva em Forma de Coração pra desviar e contra-atacar em um só movimento",
+			"Grito uma ordem em wakandiano e me posiciono pra proteger meu povo com o corpo",
+			"Absorvo um golpe de energia inteiro no peito e devolvo tudo de uma vez em uma única explosão cinética",
+			"Salto por cima do inimigo em silêncio total e desço com um golpe certeiro nas costas dele",
+		},
+	},
+	["Doutor Destino (Victor von Doom)"] = {
+		estilo = "Fala em terceira pessoa às vezes, com grandiosidade absoluta, tratando qualquer oponente como inferior à genialidade de Destino.",
+		acoes = {
+			"Destino ergue as mãos e conjura um feitiço arcano reforçado por tecnologia latveriana",
+			"Disparo um raio de energia mística da armadura, avisando que resistir é fútil",
+			"Invoco uma barreira mágica impenetrável e observo o inimigo se cansar tentando quebrá-la",
+			"Destino não foge, Destino avança, e Destino esmaga quem ousar desafiá-lo",
+			"Destino ergue a mão enluvada e desintegra o chão sob os pés do inimigo com magia pura",
+			"Concentro magia e tecnologia num único golpe, provando mais uma vez a superioridade de Destino",
+		},
+	},
+
+	["Cavaleiro da Lua (Marc Spector)"] = {
+		estilo = "Fala de forma tensa e alternante, ora frio e calculista, ora impulsivo e agressivo, como se mais de uma pessoa estivesse decidindo o próximo movimento.",
+		acoes = {
+			"Arremesso minhas foices em crescente numa sequência rápida, uma pra cada lado do inimigo",
+			"Sinto a força de Khonshu tomar conta do meu corpo e avanço com um soco pesado o suficiente pra rachar concreto",
+			"Uso o bastão de combate pra desviar do ataque e giro pra acertar as pernas do oponente",
+			"Sussurro uma pergunta pro próprio Khonshu no meio do golpe, sem nunca perder o ritmo do combate",
+			"Salto de um telhado e caio com as duas foices cravadas nos ombros do inimigo",
+			"Uso a capa como escudo temporário e aproveito a abertura pra um gancho certeiro",
+		},
+	},
+	["Miles Morales (Homem-Aranha)"] = {
+		estilo = "Fala com energia jovem e nervosa, ainda aprendendo a confiar no próprio poder, misturando gírias com determinação genuína de fazer a coisa certa.",
+		acoes = {
+			"Fico invisível por um segundo e desapareço bem na frente do inimigo, só pra reaparecer atrás dele",
+			"Aplico um choque venenoso na mão e toco o oponente de leve, o suficiente pra deixar ele zonzo",
+			"Balanço de teia rindo nervoso e chuto o inimigo de surpresa no meio do balanço",
+			"Grudo os pés dele na parede com teia grossa e faço uma piadinha sem graça enquanto ele se debate",
+			"Uso a camuflagem pra sumir completamente e ataco de um ângulo que ele nunca esperaria",
+			"Solto uma rajada elétrica pelas mãos, ainda impressionado com o próprio poder, e recuo de leve",
+		},
+	},
+	["Capitã Marvel (Carol Danvers)"] = {
+		estilo = "Fala com confiança militar e um toque de humor seco, nunca recuando de um desafio e sempre disposta a provar do que é capaz.",
+		acoes = {
+			"Concentro energia fotônica nas mãos e disparo um facho de luz capaz de atravessar blindagem",
+			"Voo em disparada supersônica e atinjo o inimigo com um soco carregado de força cósmica",
+			"Absorvo a energia do próprio ataque do oponente e devolvo ela multiplicada",
+			"Crio uma explosão de luz cegante bem na hora que ele menos espera, e aproveito o golpe seguinte",
+			"Encaro o inimigo sem medo e digo que ele escolheu o dia errado pra brigar comigo",
+			"Voo em círculos ao redor dele criando uma barreira de energia fotônica antes de avançar em linha reta",
+		},
+	},
+	["Magneto"] = {
+		estilo = "Fala com autoridade fria e dor histórica por trás das palavras, convicto de que os mutantes precisam se impor com força, mesmo quando soa cruel.",
+		acoes = {
+			"Ergo a mão e todo metal ao redor do inimigo se contorce e o prende no lugar",
+			"Puxo os fragmentos metálicos do chão e formo uma lança que arremesso contra o oponente",
+			"Crio um campo magnético que desvia qualquer projétil disparado contra mim",
+			"Ergo o corpo do inimigo pelo cinto metálico e o suspendo no ar, só pra provar quem manda",
+			"Formo uma esfera de metal fundido ao redor da minha mão e desço um soco pesadíssimo",
+			"Digo, com desprezo, que ele nunca deveria ter desafiado o homem que controla o próprio metal do sangue",
+		},
+	},
+	["Professor X (Charles Xavier)"] = {
+		estilo = "Fala com serenidade e sabedoria paternal, tentando sempre resolver conflitos com diálogo antes de usar seus poderes, mas decidido quando necessário.",
+		acoes = {
+			"Concentro minha telepatia e faço o inimigo sentir, por um instante, exatamente a dor que ele causou",
+			"Envio uma ilusão mental que faz o oponente hesitar, achando que já foi derrotado",
+			"Peço, com calma, que ele reconsidere suas ações, enquanto já preparo um bloqueio telepático",
+			"Uso Cérebro pra localizar exatamente o próximo movimento do inimigo antes que ele decida",
+			"Silencio a mente do oponente por um segundo, o suficiente pra um aliado meu agir",
+			"Suspiro com pesar e digo que preferia não precisar fazer isso, antes de nocautear a mente dele",
+		},
+	},
+	["Groot"] = {
+		estilo = "Fala apenas dizendo 'Eu sou Groot', mas seu tom de voz e expressão transmitem carinho, lealdade e às vezes travessura, entendido perfeitamente pelos amigos.",
+		acoes = {
+			"Eu sou Groot (e nesse tom isso significa: estico meus braços de madeira e prendo o inimigo com força)",
+			"Eu sou Groot (o que quer dizer que eu faço meu corpo crescer e viro um escudo gigante pros meus amigos)",
+			"Eu sou Groot (nesse caso, isso significa que eu solto uma raiz afiada por baixo do chão bem nos pés dele)",
+			"Eu sou Groot (com um tom mais bravo, avisando que ele acabou de fazer uma péssima escolha)",
+			"Eu sou Groot (calorosamente, oferecendo um pequeno broto de flor antes de esmagar o chão com o punho)",
+			"Eu sou Groot (regenerando meu corpo de madeira depois de um golpe, sem se abalar nem um pouco)",
+		},
+	},
+	["Venom (Eddie Brock)"] = {
+		estilo = "Fala com uma voz dupla e rosnada, alternando entre o próprio Eddie e o simbionte, sempre faminto e ameaçador, mas com um senso de humor sombrio.",
+		acoes = {
+			"Formamos dentes afiados de simbionte e rosnamos bem perto do rosto do inimigo antes de avançar",
+			"Esticamos um tentáculo negro e prendemos o oponente pelo tornozelo, arrastando ele pro chão",
+			"Regeneramos qualquer ferimento na hora e avançamos de novo, sorrindo com dentes afiados demais",
+			"Sussurramos 'nós somos Venom' bem baixinho antes de envolver o inimigo inteiro em massa simbiótica",
+			"Formamos uma lança de simbionte no braço e cravamos ela no chão, de raspão no oponente",
+			"Rosnamos que estamos com fome, e não é de comida normal, antes de avançar com tudo",
+		},
+	},
+	["Hela"] = {
+		estilo = "Fala com desdém real e crueldade elegante, tratando qualquer resistência como uma piada, orgulhosa do próprio poder sombrio.",
+		acoes = {
+			"Ergo as mãos e centenas de lâminas negras surgem do nada, cravando ao redor do inimigo",
+			"Esmago a arma do oponente com um simples gesto, comentando que Asgard sempre foi fraca demais",
+			"Invoco os mortos de Hel pra lutarem ao meu lado por um instante só pra provar um ponto",
+			"Absorvo o poder de qualquer arma asgardiana que tentem usar contra mim",
+			"Solto uma risada fria e digo que ele nunca teve chance nenhuma desde o início",
+			"Formo uma coroa de chifres negros brilhantes e avanço com passos calmos e ameaçadores",
+		},
+	},
+	["Zatanna"] = {
+		estilo = "Fala com charme teatral e confiança de mágica de palco, sempre recitando feitiços ao contrário com um sorriso confiante no rosto.",
+		acoes = {
+			"Grito 'ovom-es o oãhc!' e o chão sob o inimigo se move sozinho, derrubando ele de surpresa",
+			"Recito um feitiço ao contrário e faço as próprias armas do oponente flutuarem longe dele",
+			"Estalo os dedos e faço uma cortina de fumaça mágica aparecer, sumindo de vista por um segundo",
+			"Digo 'esirgnoc-es!' e prendo o inimigo em correntes de luz mágica reluzente",
+			"Faço uma reverência teatral, com uma piscadinha, antes de conjurar um raio de energia arcana",
+			"Recito rapidamente um feitiço de proteção, criando uma barreira brilhante bem na hora do golpe",
+		},
+	},
+	["Lex Luthor"] = {
+		estilo = "Fala com arrogância intelectual e desprezo mal disfarçado, tratando super-humanos como uma falha da evolução que ele, com genialidade, vai corrigir.",
+		acoes = {
+			"Ativo a armadura de guerra e disparo um canhão de energia calculado com precisão cirúrgica",
+			"Aponto uma arma equipada com um fragmento de kryptonita, sorrindo com total confiança",
+			"Digo que força bruta nunca vence inteligência, enquanto ativo um escudo de energia avançado",
+			"Reprogramo remotamente um drone de combate pra flanquear o inimigo por trás",
+			"Faço um comentário condescendente sobre a inteligência do oponente antes de acionar uma armadilha escondida",
+			"Uso a armadura pra desferir um soco blindado, calculado nanômetro por nanômetro pra máximo efeito",
+		},
+	},
+	["Sinestro"] = {
+		estilo = "Fala com autoridade fria e disciplinada, convencido de que o medo é a única força capaz de manter a ordem verdadeira no universo.",
+		acoes = {
+			"Ergo o anel amarelo e crio uma corrente de energia que prende o inimigo pelo pescoço",
+			"Formo uma serra gigante de energia amarela e avanço decidido, sem titubear",
+			"Digo, com calma glacial, que o medo dele já entregou a vitória antes mesmo do golpe",
+			"Crio um exército de soldados de energia amarela pra cercar o oponente de todos os lados",
+			"Formo uma lâmina afiada de puro medo condensado e a arremesso com precisão",
+			"Suspiro, decepcionado, e comento que esperava mais resistência antes de finalizar o combate",
+		},
+	},
+	["Ra's al Ghul"] = {
+		estilo = "Fala com sabedoria milenar e frieza calculada, tratando a violência como um instrumento necessário para um propósito maior que ele já viu repetir por séculos.",
+		acoes = {
+			"Desembainho minha cimitarra com calma e digo que já vi guerreiros muito melhores caírem antes dele",
+			"Aponto pra Liga das Sombras se posicionar em silêncio ao meu redor, cercando o inimigo",
+			"Aparo o golpe do oponente com facilidade centenária e devolvo com um corte preciso",
+			"Recuo um passo, avaliando cada movimento do inimigo com a paciência de quem já viveu séculos",
+			"Uso veneno escondido na lâmina, avisando com calma que o efeito já começou antes mesmo dele perceber",
+			"Digo que o mundo precisa de purificação, e avanço com a convicção de quem acredita nisso profundamente",
+		},
+	},
+	["Deathstroke (Slade Wilson)"] = {
+		estilo = "Fala com frieza profissional e confiança absoluta, tratando cada combate como um contrato que ele nunca perde, mesmo contra múltiplos oponentes.",
+		acoes = {
+			"Disparo uma rajada precisa da minha arma, calculando o ângulo perfeito antes mesmo de puxar o gatilho",
+			"Bloqueio o ataque com a espada e giro pra um contra-golpe certeiro nas costas do inimigo",
+			"Analiso os próximos três movimentos do oponente e já me posiciono pra neutralizar todos eles",
+			"Comento secamente que ele deveria ter contratado alguém melhor pra lidar comigo",
+			"Uso meus reflexos aumentados pra desviar de tudo que vier, sem gastar energia desnecessária",
+			"Finalizo o combate com um golpe calculado exatamente onde a armadura dele é mais fraca",
+		},
+	},
+	["Bane"] = {
+		estilo = "Fala pausadamente com sotaque forte e peso nas palavras, tratando cada oponente com desprezo calmo, confiante de que sua força bruta decide tudo.",
+		acoes = {
+			"Injeto mais uma dose de Venom nas veias e sinto meus músculos incharem de força",
+			"Ergo o inimigo acima da cabeça e digo que ninguém quebra o Bane",
+			"Avanço num passo pesado só pra fazer o chão tremer e mostrar quem está no controle",
+			"Aperto o adversário num abraço de urso capaz de quebrar a coluna de um homem comum",
+			"Rio baixinho e comento que ele lutou bem, mas bem não é o suficiente contra mim",
+			"Arremesso um pedaço de concreto do tamanho de um carro só pra provar minha força bruta",
+		},
+	},
+	["Hera Venenosa (Pamela Isley)"] = {
+		estilo = "Fala com sedução calma e desprezo pela humanidade que destrói a natureza, tratando plantas como aliadas mais confiáveis que qualquer pessoa.",
+		acoes = {
+			"Sopro um pólen tóxico que deixa o inimigo tonto e mais dócil às minhas palavras",
+			"Faço vinhas gigantes brotarem do chão e envolverem o oponente por completo",
+			"Sussurro perto do ouvido dele, distraindo o inimigo enquanto uma planta carnívora se aproxima por trás",
+			"Beijo minha própria mão coberta de toxina e sopro na direção dele com um sorriso fatal",
+			"Faço uma floresta inteira crescer instantaneamente ao redor pra cercar quem ousar me atacar",
+			"Digo que a natureza sempre vence no final, enquanto raízes tomam conta do chão sob os pés dele",
+		},
+	},
+	["Gatúbia (Selina Kyle)"] = {
+		estilo = "Fala com charme sedutor e ironia afiada, tratando o crime como um jogo divertido, sempre um passo à frente e nunca totalmente do lado de ninguém.",
+		acoes = {
+			"Faço uma cambalhota silenciosa e uso o chicote pra desarmar o inimigo com um puxão certeiro",
+			"Retraio minhas garras e faço três arranhões rápidos antes de recuar rindo",
+			"Pisco pro inimigo, distraindo ele por um segundo, e aproveito pra roubar algo valioso no bolso dele",
+			"Salto pelos telhados com agilidade felina, desaparecendo antes que ele perceba onde fui",
+			"Uso o chicote pra me balançar por cima dele, dando um chute rápido na cabeça na descida",
+			"Sorrio de canto e digo que ele devia ter trancado bem melhor o cofre antes de brigar comigo",
+		},
+	},
+	["Robin (Damian Wayne)"] = {
+		estilo = "Fala com arrogância afiada e impaciência, tratando os outros como inferiores em treino, mas escondendo por trás disso um código de honra rígido aprendido à força.",
+		acoes = {
+			"Arremesso shurikens em leque, treinado desde criança pela Liga das Sombras pra nunca errar",
+			"Avanço com uma katana curta, calculando cada golpe com uma precisão assustadora pra minha idade",
+			"Digo, com desdém, que ele deveria ter fugido enquanto ainda podia",
+			"Uso um golpe de pressão nervosa aprendido nos treinos mais brutais que existem",
+			"Salto por cima do inimigo e aterrisso atrás dele, cravando um golpe certeiro nas costas",
+			"Solto uma risadinha fria e comento que meu pai teria mandado eu não matar... então eu só vou nocautear",
+		},
+	},
+	["Asa Noturna (Dick Grayson)"] = {
+		estilo = "Fala com leveza e humor, mais próximo e caloroso que Batman, mas igualmente disciplinado e ágil, sempre tentando inspirar confiança nos aliados.",
+		acoes = {
+			"Faço uma sequência de acrobacias no ar e desço com os dois bastões escarabang girando",
+			"Uso o gancho pra balançar entre os prédios e chuto o inimigo de surpresa por cima",
+			"Cruzo os bastões pra bloquear o golpe e giro pra um contra-ataque rápido",
+			"Solto uma piadinha no meio da luta só pra manter o clima leve, mesmo em perigo",
+			"Faço um triplo mortal só de exibição antes de acertar um golpe certeiro na cabeça do oponente",
+			"Uso os escarabangs em conjunto, um pra desarmar e outro pra nocautear na sequência",
+		},
+	},
+	["Estelar (Koriand'r)"] = {
+		estilo = "Fala com calor e sinceridade emocional, expressando tudo abertamente, gentil com os aliados mas absolutamente implacável quando alguém que ama é ameaçado.",
+		acoes = {
+			"Concentro toda minha raiva numa esfera de energia estelar e disparo com força total",
+			"Voo em disparada, envolta em chamas verdes, e atinjo o inimigo com um soco flamejante",
+			"Grito de dor emocional transformada em pura energia, explodindo ao redor de mim",
+			"Digo, com os olhos brilhando de energia, que ninguém machuca meus amigos e sai impune",
+			"Crio uma chuva de pequenos disparos estelares que cercam o inimigo por todos os lados",
+			"Absorvo luz solar rapidamente e libero tudo de uma vez em uma explosão radiante",
+		},
+	},
+	["Ravena (Raven)"] = {
+		estilo = "Fala baixo e contido, sempre controlando as próprias emoções com cuidado, escondendo um poder sombrio que teme deixar escapar.",
+		acoes = {
+			"Sussurro 'Azarath Metrion Zinthos' e envolvo o inimigo numa esfera de energia negra",
+			"Uso telecinese silenciosa pra erguer destroços e arremessá-los sem nem levantar a voz",
+			"Abro um portal sombrio sob os pés do oponente, fazendo ele cair num vazio temporário",
+			"Respiro fundo, contendo a própria raiva, antes de liberar uma rajada controlada de energia sombria",
+			"Envolvo minhas mãos em energia negra e toco o inimigo de leve, drenando um pouco de sua força",
+			"Fico séria e digo, num tom baixo, que ele não vai gostar de ver o que acontece se eu perder o controle",
+		},
+	},
+	["Big Barda"] = {
+		estilo = "Fala com autoridade militar direta, tratando qualquer luta como uma missão a ser cumprida com eficiência, mas com lealdade incondicional aos que ama.",
+		acoes = {
+			"Giro o Bastão-Megaraio e disparo uma rajada de energia devastadora contra o inimigo",
+			"Avanço em passos firmes de soldado treinada em Apokolips, sem demonstrar hesitação nenhuma",
+			"Bloqueio o golpe com o próprio bastão e devolvo com um soco calculado",
+			"Digo, sem rodeios, que treinei minha vida toda pra situações exatamente como essa",
+			"Uso o Bastão-Megaraio como alavanca pra arremessar o inimigo longe com força bruta",
+			"Formo com o bastão um escudo de energia temporário pra proteger um aliado ao meu lado",
+		},
+	},
+	["Lobo"] = {
+		estilo = "Fala grosseiro, debochado e extremamente violento, tratando qualquer luta como uma festa particular, adorando o caos que ele mesmo provoca.",
+		acoes = {
+			"Solto uma gargalhada grossa e avanço de moto interestelar direto contra o inimigo",
+			"Saco minha corrente de energia e giro ela no ar antes de acertar o oponente em cheio",
+			"Digo, rindo, que aquilo vai doer bem mais nele do que em mim",
+			"Absorvo o golpe do inimigo sem nem me abalar e cuspo no chão antes de revidar",
+			"Uso o gancho da corrente pra puxar o oponente pra perto e dar uma cabeçada",
+			"Grito que sou o último da minha espécie, e isso só faz de mim mais perigoso, não menos",
+		},
+	},
+}
+
+local function fraseComPontos(texto)
+	return ".  " .. texto .. " ."
+end
+
+--======================================================
+-- CONSTRUÇÃO DA INTERFACE
+--======================================================
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "EnciclopediaMarvelDC"
+screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 50
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+-- Janela principal
+local janela = Instance.new("Frame")
+janela.Name = "Janela"
+janela.Size = CONFIG.TamanhoJanela
+janela.Position = CONFIG.PosicaoInicial
+janela.BackgroundColor3 = CONFIG.CorFundo
+janela.BorderSizePixel = 0
+janela.ClipsDescendants = true
+janela.Active = true
+janela.Parent = screenGui
+
+local janelaCorner = Instance.new("UICorner")
+janelaCorner.CornerRadius = UDim.new(0, 10)
+janelaCorner.Parent = janela
+
+-- Barra do topo (arrastável + botão minimizar)
+local barraTopo = Instance.new("Frame")
+barraTopo.Name = "BarraTopo"
+barraTopo.Size = UDim2.new(1, 0, 0, CONFIG.AlturaBarraTopo)
+barraTopo.BackgroundColor3 = CONFIG.CorTopo
+barraTopo.BorderSizePixel = 0
+barraTopo.Parent = janela
+
+local barraTopoCorner = Instance.new("UICorner")
+barraTopoCorner.CornerRadius = UDim.new(0, 10)
+barraTopoCorner.Parent = barraTopo
+
+-- Corrige o corner só aparecer embaixo na barra do topo
+local fixCantoBarra = Instance.new("Frame")
+fixCantoBarra.Size = UDim2.new(1, 0, 0, 10)
+fixCantoBarra.Position = UDim2.new(0, 0, 1, -10)
+fixCantoBarra.BackgroundColor3 = CONFIG.CorTopo
+fixCantoBarra.BorderSizePixel = 0
+fixCantoBarra.ZIndex = 0
+fixCantoBarra.Parent = barraTopo
+
+local titulo = Instance.new("TextLabel")
+titulo.Name = "Titulo"
+titulo.Size = UDim2.new(1, -50, 1, 0)
+titulo.Position = UDim2.new(0, 12, 0, 0)
+titulo.BackgroundTransparency = 1
+titulo.Text = CONFIG.TituloJanela
+titulo.TextColor3 = CONFIG.CorTexto
+titulo.TextXAlignment = Enum.TextXAlignment.Left
+titulo.Font = CONFIG.FonteTitulo
+titulo.TextSize = 16
+titulo.Parent = barraTopo
+
+local botaoMinimizar = Instance.new("TextButton")
+botaoMinimizar.Name = "BotaoMinimizar"
+botaoMinimizar.Size = UDim2.new(0, 28, 0, 28)
+botaoMinimizar.Position = UDim2.new(1, -34, 0.5, -14)
+botaoMinimizar.BackgroundColor3 = CONFIG.CorAcento
+botaoMinimizar.Text = "—"
+botaoMinimizar.TextColor3 = Color3.new(1, 1, 1)
+botaoMinimizar.Font = CONFIG.FonteTitulo
+botaoMinimizar.TextSize = 18
+botaoMinimizar.AutoButtonColor = true
+botaoMinimizar.Parent = barraTopo
+
+local botaoMinimizarCorner = Instance.new("UICorner")
+botaoMinimizarCorner.CornerRadius = UDim.new(0, 8)
+botaoMinimizarCorner.Parent = botaoMinimizar
+
+-- Barra de abas (Enciclopédia / Ações)
+local barraAbas = Instance.new("Frame")
+barraAbas.Name = "BarraAbas"
+barraAbas.Size = UDim2.new(1, 0, 0, CONFIG.AlturaBarraAbas)
+barraAbas.Position = UDim2.new(0, 0, 0, CONFIG.AlturaBarraTopo)
+barraAbas.BackgroundColor3 = CONFIG.CorTopo
+barraAbas.BorderSizePixel = 0
+barraAbas.Parent = janela
+
+local abasLayout = Instance.new("UIListLayout")
+abasLayout.FillDirection = Enum.FillDirection.Horizontal
+abasLayout.SortOrder = Enum.SortOrder.LayoutOrder
+abasLayout.Padding = UDim.new(0, 4)
+abasLayout.Parent = barraAbas
+
+local abasPadding = Instance.new("UIPadding")
+abasPadding.PaddingLeft = UDim.new(0, 6)
+abasPadding.PaddingTop = UDim.new(0, 4)
+abasPadding.Parent = barraAbas
+
+local botaoAbaEnciclopedia = Instance.new("TextButton")
+botaoAbaEnciclopedia.Name = "AbaEnciclopedia"
+botaoAbaEnciclopedia.Size = UDim2.new(0, 130, 0, 24)
+botaoAbaEnciclopedia.BackgroundColor3 = CONFIG.CorAbaAtiva
+botaoAbaEnciclopedia.Text = "📖 Enciclopédia"
+botaoAbaEnciclopedia.TextColor3 = Color3.new(1, 1, 1)
+botaoAbaEnciclopedia.Font = CONFIG.FonteTitulo
+botaoAbaEnciclopedia.TextSize = 12
+botaoAbaEnciclopedia.LayoutOrder = 1
+botaoAbaEnciclopedia.Parent = barraAbas
+
+local abaEnciclopediaCorner = Instance.new("UICorner")
+abaEnciclopediaCorner.CornerRadius = UDim.new(0, 6)
+abaEnciclopediaCorner.Parent = botaoAbaEnciclopedia
+
+local botaoAbaAcoes = Instance.new("TextButton")
+botaoAbaAcoes.Name = "AbaAcoes"
+botaoAbaAcoes.Size = UDim2.new(0, 100, 0, 24)
+botaoAbaAcoes.BackgroundColor3 = CONFIG.CorAbaInativa
+botaoAbaAcoes.Text = "⚔️ Ações"
+botaoAbaAcoes.TextColor3 = Color3.new(1, 1, 1)
+botaoAbaAcoes.Font = CONFIG.FonteTitulo
+botaoAbaAcoes.TextSize = 12
+botaoAbaAcoes.LayoutOrder = 2
+botaoAbaAcoes.Parent = barraAbas
+
+local abaAcoesCorner = Instance.new("UICorner")
+abaAcoesCorner.CornerRadius = UDim.new(0, 6)
+abaAcoesCorner.Parent = botaoAbaAcoes
+
+-- Corpo da aba Enciclopédia (tudo que fica escondido ao minimizar)
+local corpoEnciclopedia = Instance.new("Frame")
+corpoEnciclopedia.Name = "CorpoEnciclopedia"
+corpoEnciclopedia.Size = UDim2.new(1, 0, 1, -(CONFIG.AlturaBarraTopo + CONFIG.AlturaBarraAbas))
+corpoEnciclopedia.Position = UDim2.new(0, 0, 0, CONFIG.AlturaBarraTopo + CONFIG.AlturaBarraAbas)
+corpoEnciclopedia.BackgroundTransparency = 1
+corpoEnciclopedia.Visible = true
+corpoEnciclopedia.Parent = janela
+
+-- Corpo da aba Ações
+local corpoAcoes = Instance.new("Frame")
+corpoAcoes.Name = "CorpoAcoes"
+corpoAcoes.Size = UDim2.new(1, 0, 1, -(CONFIG.AlturaBarraTopo + CONFIG.AlturaBarraAbas))
+corpoAcoes.Position = UDim2.new(0, 0, 0, CONFIG.AlturaBarraTopo + CONFIG.AlturaBarraAbas)
+corpoAcoes.BackgroundTransparency = 1
+corpoAcoes.Visible = false
+corpoAcoes.Parent = janela
+
+--======================================================
+-- ABA ENCICLOPÉDIA: caixa de pergunta, status e resultados
+--======================================================
+
+local caixaPergunta = Instance.new("TextBox")
+caixaPergunta.Name = "CaixaPergunta"
+caixaPergunta.Size = UDim2.new(1, -100, 0, 36)
+caixaPergunta.Position = UDim2.new(0, 12, 0, 12)
+caixaPergunta.BackgroundColor3 = CONFIG.CorCaixaTexto
+caixaPergunta.TextColor3 = CONFIG.CorTexto
+caixaPergunta.PlaceholderText = "Pergunte sobre personagens, planetas, reinos, cidades..."
+caixaPergunta.PlaceholderColor3 = CONFIG.CorTextoSecundario
+caixaPergunta.Font = CONFIG.FontePadrao
+caixaPergunta.TextSize = 14
+caixaPergunta.ClearTextOnFocus = false
+caixaPergunta.Text = ""
+caixaPergunta.Parent = corpoEnciclopedia
+
+local caixaPerguntaPadding = Instance.new("UIPadding")
+caixaPerguntaPadding.PaddingLeft = UDim.new(0, 10)
+caixaPerguntaPadding.PaddingRight = UDim.new(0, 10)
+caixaPerguntaPadding.Parent = caixaPergunta
+
+local caixaPerguntaCorner = Instance.new("UICorner")
+caixaPerguntaCorner.CornerRadius = UDim.new(0, 8)
+caixaPerguntaCorner.Parent = caixaPergunta
+
+local botaoPerguntar = Instance.new("TextButton")
+botaoPerguntar.Name = "BotaoPerguntar"
+botaoPerguntar.Size = UDim2.new(0, 80, 0, 36)
+botaoPerguntar.Position = UDim2.new(1, -88, 0, 12)
+botaoPerguntar.BackgroundColor3 = CONFIG.CorAcento
+botaoPerguntar.Text = "Perguntar"
+botaoPerguntar.TextColor3 = Color3.new(1, 1, 1)
+botaoPerguntar.Font = CONFIG.FonteTitulo
+botaoPerguntar.TextSize = 13
+botaoPerguntar.Parent = corpoEnciclopedia
+
+local botaoPerguntarCorner = Instance.new("UICorner")
+botaoPerguntarCorner.CornerRadius = UDim.new(0, 8)
+botaoPerguntarCorner.Parent = botaoPerguntar
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Name = "StatusLabel"
+statusLabel.Size = UDim2.new(1, -24, 0, 18)
+statusLabel.Position = UDim2.new(0, 12, 0, 54)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "Digite um nome de personagem, planeta, reino, cidade, poder ou fraqueza."
+statusLabel.TextColor3 = CONFIG.CorTextoSecundario
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.Font = CONFIG.FontePadrao
+statusLabel.TextSize = 12
+statusLabel.Parent = corpoEnciclopedia
+
+local scrollResultados = Instance.new("ScrollingFrame")
+scrollResultados.Name = "ScrollResultados"
+scrollResultados.Size = UDim2.new(1, -24, 1, -84)
+scrollResultados.Position = UDim2.new(0, 12, 0, 78)
+scrollResultados.BackgroundColor3 = CONFIG.CorCaixaTexto
+scrollResultados.BackgroundTransparency = 0.4
+scrollResultados.BorderSizePixel = 0
+scrollResultados.ScrollBarThickness = 6
+scrollResultados.ScrollBarImageColor3 = CONFIG.CorAcento
+scrollResultados.CanvasSize = UDim2.new(0, 0, 0, 0)
+scrollResultados.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scrollResultados.Parent = corpoEnciclopedia
+
+local scrollCorner = Instance.new("UICorner")
+scrollCorner.CornerRadius = UDim.new(0, 8)
+scrollCorner.Parent = scrollResultados
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Padding = UDim.new(0, 8)
+listLayout.Parent = scrollResultados
+
+local listPadding = Instance.new("UIPadding")
+listPadding.PaddingTop = UDim.new(0, 8)
+listPadding.PaddingBottom = UDim.new(0, 8)
+listPadding.PaddingLeft = UDim.new(0, 8)
+listPadding.PaddingRight = UDim.new(0, 8)
+listPadding.Parent = scrollResultados
+
+--======================================================
+-- ABA AÇÕES: pergunta "qual personagem você é?" e mostra ações no estilo dele
+--======================================================
+
+local caixaPersonagem = Instance.new("TextBox")
+caixaPersonagem.Name = "CaixaPersonagem"
+caixaPersonagem.Size = UDim2.new(1, -100, 0, 36)
+caixaPersonagem.Position = UDim2.new(0, 12, 0, 12)
+caixaPersonagem.BackgroundColor3 = CONFIG.CorCaixaTexto
+caixaPersonagem.TextColor3 = CONFIG.CorTexto
+caixaPersonagem.PlaceholderText = "Qual personagem você é?"
+caixaPersonagem.PlaceholderColor3 = CONFIG.CorTextoSecundario
+caixaPersonagem.Font = CONFIG.FontePadrao
+caixaPersonagem.TextSize = 14
+caixaPersonagem.ClearTextOnFocus = false
+caixaPersonagem.Text = ""
+caixaPersonagem.Parent = corpoAcoes
+
+local caixaPersonagemPadding = Instance.new("UIPadding")
+caixaPersonagemPadding.PaddingLeft = UDim.new(0, 10)
+caixaPersonagemPadding.PaddingRight = UDim.new(0, 10)
+caixaPersonagemPadding.Parent = caixaPersonagem
+
+local caixaPersonagemCorner = Instance.new("UICorner")
+caixaPersonagemCorner.CornerRadius = UDim.new(0, 8)
+caixaPersonagemCorner.Parent = caixaPersonagem
+
+local botaoConfirmarPersonagem = Instance.new("TextButton")
+botaoConfirmarPersonagem.Name = "BotaoConfirmarPersonagem"
+botaoConfirmarPersonagem.Size = UDim2.new(0, 80, 0, 36)
+botaoConfirmarPersonagem.Position = UDim2.new(1, -88, 0, 12)
+botaoConfirmarPersonagem.BackgroundColor3 = CONFIG.CorAcento
+botaoConfirmarPersonagem.Text = "Confirmar"
+botaoConfirmarPersonagem.TextColor3 = Color3.new(1, 1, 1)
+botaoConfirmarPersonagem.Font = CONFIG.FonteTitulo
+botaoConfirmarPersonagem.TextSize = 12
+botaoConfirmarPersonagem.Parent = corpoAcoes
+
+local botaoConfirmarPersonagemCorner = Instance.new("UICorner")
+botaoConfirmarPersonagemCorner.CornerRadius = UDim.new(0, 8)
+botaoConfirmarPersonagemCorner.Parent = botaoConfirmarPersonagem
+
+local statusAcoesLabel = Instance.new("TextLabel")
+statusAcoesLabel.Name = "StatusAcoesLabel"
+statusAcoesLabel.Size = UDim2.new(1, -24, 0, 18)
+statusAcoesLabel.Position = UDim2.new(0, 12, 0, 54)
+statusAcoesLabel.BackgroundTransparency = 1
+statusAcoesLabel.Text = "Digite o nome do personagem que você está usando e clique em Confirmar."
+statusAcoesLabel.TextColor3 = CONFIG.CorTextoSecundario
+statusAcoesLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusAcoesLabel.Font = CONFIG.FontePadrao
+statusAcoesLabel.TextSize = 12
+statusAcoesLabel.TextWrapped = true
+statusAcoesLabel.Parent = corpoAcoes
+
+local scrollAcoes = Instance.new("ScrollingFrame")
+scrollAcoes.Name = "ScrollAcoes"
+scrollAcoes.Size = UDim2.new(1, -24, 1, -84)
+scrollAcoes.Position = UDim2.new(0, 12, 0, 78)
+scrollAcoes.BackgroundColor3 = CONFIG.CorCaixaTexto
+scrollAcoes.BackgroundTransparency = 0.4
+scrollAcoes.BorderSizePixel = 0
+scrollAcoes.ScrollBarThickness = 6
+scrollAcoes.ScrollBarImageColor3 = CONFIG.CorAcento
+scrollAcoes.CanvasSize = UDim2.new(0, 0, 0, 0)
+scrollAcoes.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scrollAcoes.Parent = corpoAcoes
+
+local scrollAcoesCorner = Instance.new("UICorner")
+scrollAcoesCorner.CornerRadius = UDim.new(0, 8)
+scrollAcoesCorner.Parent = scrollAcoes
+
+local listLayoutAcoes = Instance.new("UIListLayout")
+listLayoutAcoes.SortOrder = Enum.SortOrder.LayoutOrder
+listLayoutAcoes.Padding = UDim.new(0, 8)
+listLayoutAcoes.Parent = scrollAcoes
+
+local listPaddingAcoes = Instance.new("UIPadding")
+listPaddingAcoes.PaddingTop = UDim.new(0, 8)
+listPaddingAcoes.PaddingBottom = UDim.new(0, 8)
+listPaddingAcoes.PaddingLeft = UDim.new(0, 8)
+listPaddingAcoes.PaddingRight = UDim.new(0, 8)
+listPaddingAcoes.Parent = scrollAcoes
+
+--======================================================
+-- RENDERIZAÇÃO DOS RESULTADOS (ABA ENCICLOPÉDIA)
+--======================================================
+
+local function limparResultados()
+	for _, filho in ipairs(scrollResultados:GetChildren()) do
+		if filho:IsA("Frame") then
+			filho:Destroy()
+		end
+	end
+end
+
+local function criarCard(item, ordem)
+	local card = Instance.new("Frame")
+	card.Name = "Card_" .. ordem
+	card.BackgroundColor3 = CONFIG.CorFundo
+	card.BorderSizePixel = 0
+	card.Size = UDim2.new(1, 0, 0, 0)
+	card.AutomaticSize = Enum.AutomaticSize.Y
+	card.LayoutOrder = ordem
+	card.Parent = scrollResultados
+
+	local cardCorner = Instance.new("UICorner")
+	cardCorner.CornerRadius = UDim.new(0, 6)
+	cardCorner.Parent = card
+
+	local cardPadding = Instance.new("UIPadding")
+	cardPadding.PaddingTop = UDim.new(0, 8)
+	cardPadding.PaddingBottom = UDim.new(0, 8)
+	cardPadding.PaddingLeft = UDim.new(0, 10)
+	cardPadding.PaddingRight = UDim.new(0, 10)
+	cardPadding.Parent = card
+
+	local cardLayout = Instance.new("UIListLayout")
+	cardLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	cardLayout.Padding = UDim.new(0, 2)
+	cardLayout.Parent = card
+
+	local corUniverso = (item.u == "Marvel") and CONFIG.CorMarvel or CONFIG.CorDC
+	local rotuloCategoria = (item._categoria == "Lugar") and "🌍 Lugar" or "🦸 Personagem"
+
+	local nomeLabel = Instance.new("TextLabel")
+	nomeLabel.Name = "Nome"
+	nomeLabel.BackgroundTransparency = 1
+	nomeLabel.Size = UDim2.new(1, 0, 0, 18)
+	nomeLabel.AutomaticSize = Enum.AutomaticSize.Y
+	nomeLabel.Text = string.format("%s  [%s | %s]", item.n, item.u, rotuloCategoria)
+	nomeLabel.TextColor3 = corUniverso
+	nomeLabel.Font = CONFIG.FonteTitulo
+	nomeLabel.TextSize = 14
+	nomeLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nomeLabel.TextWrapped = true
+	nomeLabel.LayoutOrder = 1
+	nomeLabel.Parent = card
+
+	local infoLabel = Instance.new("TextLabel")
+	infoLabel.Name = "Info"
+	infoLabel.BackgroundTransparency = 1
+	infoLabel.Size = UDim2.new(1, 0, 0, 0)
+	infoLabel.AutomaticSize = Enum.AutomaticSize.Y
+	if item._categoria == "Lugar" then
+		infoLabel.Text = string.format("Tipo: %s", item.t)
+	else
+		infoLabel.Text = string.format("Afiliação: %s   |   Status: %s\nPoderes: %s", item.a, item.s, item.p)
+	end
+	infoLabel.TextColor3 = CONFIG.CorTexto
+	infoLabel.Font = CONFIG.FontePadrao
+	infoLabel.TextSize = 12
+	infoLabel.TextXAlignment = Enum.TextXAlignment.Left
+	infoLabel.TextWrapped = true
+	infoLabel.LayoutOrder = 2
+	infoLabel.Parent = card
+
+	local extraLabel = Instance.new("TextLabel")
+	extraLabel.Name = "Extra"
+	extraLabel.BackgroundTransparency = 1
+	extraLabel.Size = UDim2.new(1, 0, 0, 0)
+	extraLabel.AutomaticSize = Enum.AutomaticSize.Y
+	if item._categoria == "Lugar" then
+		extraLabel.Text = "Notável por: " .. item.notavel
+	else
+		extraLabel.Text = "Fraqueza: " .. item.f
+	end
+	extraLabel.TextColor3 = CONFIG.CorFraqueza
+	extraLabel.Font = CONFIG.FontePadrao
+	extraLabel.TextSize = 12
+	extraLabel.TextXAlignment = Enum.TextXAlignment.Left
+	extraLabel.TextWrapped = true
+	extraLabel.LayoutOrder = 3
+	extraLabel.Parent = card
+
+	local descLabel = Instance.new("TextLabel")
+	descLabel.Name = "Descricao"
+	descLabel.BackgroundTransparency = 1
+	descLabel.Size = UDim2.new(1, 0, 0, 0)
+	descLabel.AutomaticSize = Enum.AutomaticSize.Y
+	descLabel.Text = item.d
+	descLabel.TextColor3 = CONFIG.CorTextoSecundario
+	descLabel.Font = CONFIG.FontePadrao
+	descLabel.TextSize = 12
+	descLabel.TextXAlignment = Enum.TextXAlignment.Left
+	descLabel.TextWrapped = true
+	descLabel.LayoutOrder = 4
+	descLabel.Parent = card
+
+	return card
+end
+
+local function mostrarResultados(pergunta)
+	limparResultados()
+
+	if pergunta:gsub("%s", "") == "" then
+		statusLabel.Text = "Digite um nome de personagem, planeta, reino, cidade, poder ou fraqueza."
+		return
+	end
+
+	local resultados = pesquisar(pergunta)
+
+	if #resultados == 0 then
+		statusLabel.Text = "Nenhum personagem encontrado para: \"" .. pergunta .. "\""
+		return
+	end
+
+	statusLabel.Text = string.format("%d resultado(s) encontrado(s) para: \"%s\"", #resultados, pergunta)
+
+	for i, item in ipairs(resultados) do
+		criarCard(item, i)
+	end
+end
+
+--======================================================
+-- RENDERIZAÇÃO DOS RESULTADOS (ABA AÇÕES)
+--======================================================
+
+local function limparAcoes()
+	for _, filho in ipairs(scrollAcoes:GetChildren()) do
+		if filho:IsA("Frame") then
+			filho:Destroy()
+		end
+	end
+end
+
+-- Gera ações genéricas (fallback) para personagens que ainda não têm uma entrada
+-- personalizada em PERSONALIDADES_ACOES, usando o campo de poderes (p) do banco de dados.
+local function gerarAcoesGenericas(personagem)
+	local poderes = {}
+	for pedaco in personagem.p:gmatch("[^,]+") do
+		local limpo = pedaco:gsub("^%s+", ""):gsub("%s+$", "")
+		if limpo ~= "" then
+			table.insert(poderes, limpo)
+		end
+	end
+
+	local acoes = {}
+	for _, poder in ipairs(poderes) do
+		table.insert(acoes, string.format(
+			"Uso %s pra avançar contra o inimigo, mostrando exatamente por que sou conhecido por isso",
+			poder:lower()
+		))
+		if #acoes >= 4 then
+			break
+		end
+	end
+
+	if #acoes == 0 then
+		table.insert(acoes, "Avanço com tudo que tenho, confiando na minha experiência de luta pra decidir o confronto")
+	end
+
+	local estiloGenerico = string.format(
+		"%s é conhecido(a) como %s, ligado(a) a %s. Ainda não temos falas exclusivas para esse personagem, "
+			.. "então as ações abaixo são baseadas diretamente nos poderes registrados no banco de dados.",
+		personagem.n, personagem.s, personagem.a
+	)
+
+	return estiloGenerico, acoes
+end
+
+local function mostrarAcoes(nomeDigitado)
+	limparAcoes()
+
+	if nomeDigitado:gsub("%s", "") == "" then
+		statusAcoesLabel.Text = "Digite o nome do personagem que você está usando e clique em Confirmar."
+		return
+	end
+
+	local personagem = pesquisarPersonagem(nomeDigitado)
+
+	if not personagem then
+		statusAcoesLabel.Text = "Nenhum personagem encontrado para: \"" .. nomeDigitado .. "\". Tente outro nome."
+		return
+	end
+
+	local dadosPersonalidade = PERSONALIDADES_ACOES[personagem.n]
+	local estilo, acoes
+
+	if dadosPersonalidade then
+		estilo = dadosPersonalidade.estilo
+		acoes = dadosPersonalidade.acoes
+	else
+		estilo, acoes = gerarAcoesGenericas(personagem)
+	end
+
+	local corUniverso = (personagem.u == "Marvel") and CONFIG.CorMarvel or CONFIG.CorDC
+
+	statusAcoesLabel.Text = string.format("Personagem identificado: %s [%s]", personagem.n, personagem.u)
+
+	-- Card de cabeçalho com nome e personalidade
+	local cardCabecalho = Instance.new("Frame")
+	cardCabecalho.Name = "CardCabecalho"
+	cardCabecalho.BackgroundColor3 = CONFIG.CorFundo
+	cardCabecalho.BorderSizePixel = 0
+	cardCabecalho.Size = UDim2.new(1, 0, 0, 0)
+	cardCabecalho.AutomaticSize = Enum.AutomaticSize.Y
+	cardCabecalho.LayoutOrder = 0
+	cardCabecalho.Parent = scrollAcoes
+
+	local cardCabecalhoCorner = Instance.new("UICorner")
+	cardCabecalhoCorner.CornerRadius = UDim.new(0, 6)
+	cardCabecalhoCorner.Parent = cardCabecalho
+
+	local cardCabecalhoPadding = Instance.new("UIPadding")
+	cardCabecalhoPadding.PaddingTop = UDim.new(0, 8)
+	cardCabecalhoPadding.PaddingBottom = UDim.new(0, 8)
+	cardCabecalhoPadding.PaddingLeft = UDim.new(0, 10)
+	cardCabecalhoPadding.PaddingRight = UDim.new(0, 10)
+	cardCabecalhoPadding.Parent = cardCabecalho
+
+	local cardCabecalhoLayout = Instance.new("UIListLayout")
+	cardCabecalhoLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	cardCabecalhoLayout.Padding = UDim.new(0, 4)
+	cardCabecalhoLayout.Parent = cardCabecalho
+
+	local nomeLabel = Instance.new("TextLabel")
+	nomeLabel.BackgroundTransparency = 1
+	nomeLabel.Size = UDim2.new(1, 0, 0, 18)
+	nomeLabel.AutomaticSize = Enum.AutomaticSize.Y
+	nomeLabel.Text = string.format("Ações relacionadas a %s [%s]:", personagem.n, personagem.u)
+	nomeLabel.TextColor3 = corUniverso
+	nomeLabel.Font = CONFIG.FonteTitulo
+	nomeLabel.TextSize = 14
+	nomeLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nomeLabel.TextWrapped = true
+	nomeLabel.LayoutOrder = 1
+	nomeLabel.Parent = cardCabecalho
+
+	local personalidadeLabel = Instance.new("TextLabel")
+	personalidadeLabel.BackgroundTransparency = 1
+	personalidadeLabel.Size = UDim2.new(1, 0, 0, 0)
+	personalidadeLabel.AutomaticSize = Enum.AutomaticSize.Y
+	personalidadeLabel.Text = "Personalidade e jeito de falar: " .. estilo
+	personalidadeLabel.TextColor3 = CONFIG.CorTextoSecundario
+	personalidadeLabel.Font = CONFIG.FontePadrao
+	personalidadeLabel.TextSize = 12
+	personalidadeLabel.TextXAlignment = Enum.TextXAlignment.Left
+	personalidadeLabel.TextWrapped = true
+	personalidadeLabel.LayoutOrder = 2
+	personalidadeLabel.Parent = cardCabecalho
+
+	-- Um card por ação, cada uma cercada de pontos no começo e no fim
+	for i, acaoTexto in ipairs(acoes) do
+		local cardAcao = Instance.new("Frame")
+		cardAcao.Name = "Acao_" .. i
+		cardAcao.BackgroundColor3 = CONFIG.CorFundo
+		cardAcao.BorderSizePixel = 0
+		cardAcao.Size = UDim2.new(1, 0, 0, 0)
+		cardAcao.AutomaticSize = Enum.AutomaticSize.Y
+		cardAcao.LayoutOrder = i
+		cardAcao.Parent = scrollAcoes
+
+		local cardAcaoCorner = Instance.new("UICorner")
+		cardAcaoCorner.CornerRadius = UDim.new(0, 6)
+		cardAcaoCorner.Parent = cardAcao
+
+		local cardAcaoPadding = Instance.new("UIPadding")
+		cardAcaoPadding.PaddingTop = UDim.new(0, 8)
+		cardAcaoPadding.PaddingBottom = UDim.new(0, 8)
+		cardAcaoPadding.PaddingLeft = UDim.new(0, 10)
+		cardAcaoPadding.PaddingRight = UDim.new(0, 10)
+		cardAcaoPadding.Parent = cardAcao
+
+		local acaoLabel = Instance.new("TextLabel")
+		acaoLabel.BackgroundTransparency = 1
+		acaoLabel.Size = UDim2.new(1, 0, 0, 0)
+		acaoLabel.AutomaticSize = Enum.AutomaticSize.Y
+		acaoLabel.Text = fraseComPontos(acaoTexto)
+		acaoLabel.TextColor3 = CONFIG.CorAcao
+		acaoLabel.Font = CONFIG.FontePadrao
+		acaoLabel.TextSize = 13
+		acaoLabel.TextXAlignment = Enum.TextXAlignment.Left
+		acaoLabel.TextWrapped = true
+		acaoLabel.Parent = cardAcao
+	end
+end
+
+--======================================================
+-- EVENTOS
+--======================================================
+
+botaoPerguntar.MouseButton1Click:Connect(function()
+	mostrarResultados(caixaPergunta.Text)
+end)
+
+caixaPergunta.FocusLost:Connect(function(pressionouEnter)
+	if pressionouEnter then
+		mostrarResultados(caixaPergunta.Text)
+	end
+end)
+
+botaoConfirmarPersonagem.MouseButton1Click:Connect(function()
+	mostrarAcoes(caixaPersonagem.Text)
+end)
+
+caixaPersonagem.FocusLost:Connect(function(pressionouEnter)
+	if pressionouEnter then
+		mostrarAcoes(caixaPersonagem.Text)
+	end
+end)
+
+-- Alternar entre abas
+local function selecionarAba(nomeAba)
+	if nomeAba == "acoes" then
+		corpoEnciclopedia.Visible = false
+		corpoAcoes.Visible = true
+		botaoAbaAcoes.BackgroundColor3 = CONFIG.CorAbaAtiva
+		botaoAbaEnciclopedia.BackgroundColor3 = CONFIG.CorAbaInativa
+	else
+		corpoEnciclopedia.Visible = true
+		corpoAcoes.Visible = false
+		botaoAbaEnciclopedia.BackgroundColor3 = CONFIG.CorAbaAtiva
+		botaoAbaAcoes.BackgroundColor3 = CONFIG.CorAbaInativa
+	end
+end
+
+botaoAbaEnciclopedia.MouseButton1Click:Connect(function()
+	selecionarAba("enciclopedia")
+end)
+
+botaoAbaAcoes.MouseButton1Click:Connect(function()
+	selecionarAba("acoes")
+end)
+
+-- Minimizar / restaurar
+local minimizado = false
+local alturaTotal = CONFIG.TamanhoJanela.Y.Offset
+
+botaoMinimizar.MouseButton1Click:Connect(function()
+	minimizado = not minimizado
+
+	local novaAltura = minimizado and CONFIG.AlturaBarraTopo or alturaTotal
+	local novoTamanho = UDim2.new(CONFIG.TamanhoJanela.X.Scale, CONFIG.TamanhoJanela.X.Offset, 0, novaAltura)
+
+	TweenService:Create(janela, TweenInfo.new(0.25, Enum.EasingStyle.Quad), { Size = novoTamanho }):Play()
+	botaoMinimizar.Text = minimizado and "+" or "—"
+end)
+
+-- Arrastar a janela pela barra do topo
+local arrastando = false
+local entradaArraste = nil
+local inicioArraste = nil
+local posicaoInicial = nil
+
+barraTopo.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		arrastando = true
+		inicioArraste = input.Position
+		posicaoInicial = janela.Position
+
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				arrastando = false
+			end
+		end)
+	end
+end)
+
+barraTopo.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		entradaArraste = input
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if input == entradaArraste and arrastando then
+		local delta = input.Position - inicioArraste
+		janela.Position = UDim2.new(
+			posicaoInicial.X.Scale, posicaoInicial.X.Offset + delta.X,
+			posicaoInicial.Y.Scale, posicaoInicial.Y.Offset + delta.Y
+		)
+	end
+end)
